@@ -1510,11 +1510,6 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 		return err
 	}
 
-	err = loadAppSecrets(ctx, app)
-	if err != nil {
-		return err
-	}
-
 	if setEnvs.PruneUnused {
 		for name, value := range app.Env {
 			ok := envInSet(name, setEnvs.Envs)
@@ -1526,6 +1521,14 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 				delete(app.Env, name)
 			}
 		}
+	}
+
+	// The load comes after the removals, so that it does not need the value
+	// of a variable that this call removes. A retry then repairs an app
+	// whose earlier write reached the secret storage but not the database.
+	err = loadAppSecrets(ctx, app)
+	if err != nil {
+		return err
 	}
 
 	for _, env := range setEnvs.Envs {
@@ -1611,12 +1614,13 @@ func UnsetEnvs(ctx context.Context, app *appTypes.App, unsetEnvs bindTypes.Unset
 	if unsetEnvs.Writer != nil {
 		streamfmt.FprintlnSectionf(unsetEnvs.Writer, "Unsetting %d environment variables", len(unsetEnvs.VariableNames))
 	}
+	// remove before the load, see SetEnvs
+	for _, name := range unsetEnvs.VariableNames {
+		delete(app.Env, name)
+	}
 	err := loadAppSecrets(ctx, app)
 	if err != nil {
 		return err
-	}
-	for _, name := range unsetEnvs.VariableNames {
-		delete(app.Env, name)
 	}
 	err = saveAppEnvs(ctx, app)
 	if err != nil {
