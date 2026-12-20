@@ -1285,6 +1285,30 @@ func (s *S) TestSetEnvsSecretStorageDualWrite(c *check.C) {
 	c.Assert(dbApp.ServiceEnvs[0].Value, check.Equals, "localhost")
 }
 
+func (s *S) TestSetEnvsSecretStorageKeepsBindOfNewerCopy(c *check.C) {
+	ctx := context.Background()
+	s.mockService.Secret.Disabled = false
+	a := appTypes.App{Name: "myapp", TeamOwner: s.team.Name}
+	err := CreateApp(ctx, &a, s.user)
+	c.Assert(err, check.IsNil)
+	// the env write loads its copy of the app before the bind finishes
+	oldCopy, err := GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	newCopy, err := GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	err = AddInstance(ctx, newCopy, bindTypes.AddInstanceArgs{Envs: []bindTypes.ServiceEnvVar{
+		{EnvVar: bindTypes.EnvVar{Name: "DATABASE_HOST", Value: "localhost"}, ServiceName: "service", InstanceName: "instance"},
+	}})
+	c.Assert(err, check.IsNil)
+
+	err = SetEnvs(ctx, oldCopy, bindTypes.SetEnvArgs{Envs: []bindTypes.EnvVar{{Name: "PRIV", Value: "s3cret"}}})
+	c.Assert(err, check.IsNil)
+	dbApp, err := GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	c.Assert(dbApp.ServiceEnvs, check.HasLen, 1)
+	c.Assert(dbApp.ServiceEnvs[0].Value, check.Equals, "localhost")
+}
+
 func (s *S) TestSetEnvsSecretStoragePrune(c *check.C) {
 	ctx := context.Background()
 	s.mockService.Secret.Disabled = false
