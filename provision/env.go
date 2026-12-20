@@ -18,6 +18,7 @@ import (
 	"github.com/tsuru/tsuru/servicemanager"
 	appTypes "github.com/tsuru/tsuru/types/app"
 	bindTypes "github.com/tsuru/tsuru/types/bind"
+	jobTypes "github.com/tsuru/tsuru/types/job"
 	"github.com/tsuru/tsuru/types/secret"
 )
 
@@ -70,6 +71,39 @@ func ResolveAppSecrets(ctx context.Context, app *appTypes.App) (*appTypes.App, e
 		return nil, err
 	}
 	return &appWithSecrets, nil
+}
+
+// ResolveJobSecrets does for a job what ResolveAppSecrets does for an app.
+func ResolveJobSecrets(ctx context.Context, job *jobTypes.Job) (*jobTypes.Job, error) {
+	owner := secretOwner{kind: "job", name: job.Name}
+	fromStorage, err := secret.FromStorage(servicemanager.Secret, job.SecretStorage)
+	if err != nil {
+		return nil, errors.Wrap(err, owner.String())
+	}
+	if !fromStorage {
+		return job, nil
+	}
+	values, err := secretGet(ctx, owner, owner.path())
+	if err != nil {
+		return nil, err
+	}
+	jobWithSecrets := *job
+	jobWithSecrets.Spec.Envs = slices.Clone(job.Spec.Envs)
+	for i := range jobWithSecrets.Spec.Envs {
+		e := &jobWithSecrets.Spec.Envs[i]
+		if e.Public {
+			continue
+		}
+		e.Value, err = secretValue(owner, values, e.Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+	jobWithSecrets.Spec.ServiceEnvs, err = serviceEnvsWithSecrets(ctx, owner, job.Spec.ServiceEnvs)
+	if err != nil {
+		return nil, err
+	}
+	return &jobWithSecrets, nil
 }
 
 // envWithSecrets returns a copy of the app envs with the values of the
