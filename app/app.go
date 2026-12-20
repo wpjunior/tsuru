@@ -1778,17 +1778,20 @@ func RemoveInstance(ctx context.Context, app *appTypes.App, removeArgs bindTypes
 	if err != nil {
 		return err
 	}
-	if servicemanager.Secret.Enabled() {
-		// The storage comes before the database, as in every write. If a
-		// later step fails, a new unbind repairs the app.
-		err = provision.DeleteAppBindSecrets(ctx, app, removeArgs.ServiceName, removeArgs.InstanceName)
-		if err != nil {
-			return err
-		}
-	}
 	err = saveAppServiceEnvs(ctx, app)
 	if err != nil {
 		return err
+	}
+	if servicemanager.Secret.Enabled() {
+		// The delete comes after the database, so a failure leaves only a
+		// path that nothing reads, and a new bind replaces it.
+		err = provision.DeleteAppBindSecrets(ctx, app, removeArgs.ServiceName, removeArgs.InstanceName)
+		if err != nil {
+			log.Errorf("[remove-instance: %s] %s", app.Name, err)
+			if removeArgs.Writer != nil {
+				streamfmt.FprintlnSectionf(removeArgs.Writer, "WARNING: the variables were unset, but their values remain in the secret storage: %s", err)
+			}
+		}
 	}
 	if removeArgs.ShouldRestart {
 		return restartIfUnits(ctx, app, removeArgs.Writer)
