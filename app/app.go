@@ -1564,9 +1564,11 @@ func loadAppSecrets(ctx context.Context, app *appTypes.App) error {
 func saveAppEnvs(ctx context.Context, app *appTypes.App) error {
 	set := mongoBSON.M{"env": app.Env}
 	update := mongoBSON.M{"$set": set}
+	removeOld := func(context.Context) error { return nil }
 	if servicemanager.Secret.Enabled() {
 		wasPruned := app.SecretStorage != nil && app.SecretStorage.Pruned
-		err := provision.StoreAppSecrets(ctx, app)
+		var err error
+		removeOld, err = provision.StoreAppSecrets(ctx, app)
 		if err != nil {
 			return err
 		}
@@ -1588,7 +1590,15 @@ func saveAppEnvs(ctx context.Context, app *appTypes.App) error {
 		return err
 	}
 	_, err = collection.UpdateOne(ctx, mongoBSON.M{"name": app.Name}, update)
-	return err
+	if err != nil {
+		return err
+	}
+	// The envs are saved. An old variable left in the storage does no harm,
+	// and the next write removes it, so this error does not fail the write.
+	if err = removeOld(ctx); err != nil {
+		log.Errorf("[save-app-envs: %s] %s", app.Name, err)
+	}
+	return nil
 }
 
 func validateEnvConflicts(app *appTypes.App, envNames []string) error {
