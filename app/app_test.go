@@ -1376,6 +1376,40 @@ func (s *S) TestSetEnvsSecretStorageDisabledAfterMigration(c *check.C) {
 	c.Assert(err, check.ErrorMatches, `.*secret storage "vault", which is not configured`)
 }
 
+func (s *S) TestEnvWriteRepairsValueMissingInSecretStorage(c *check.C) {
+	ctx := context.Background()
+	s.mockService.Secret.Disabled = false
+	a := appTypes.App{Name: "myapp", TeamOwner: s.team.Name}
+	err := CreateApp(ctx, &a, s.user)
+	c.Assert(err, check.IsNil)
+	withoutValues := secret.Values{"TSURU_APPNAME": "myapp", "TSURU_APPDIR": appTypes.DefaultAppDir}
+	writes := map[string]func(*appTypes.App) error{
+		"GONE": func(app *appTypes.App) error {
+			return UnsetEnvs(ctx, app, bindTypes.UnsetEnvArgs{VariableNames: []string{"GONE"}})
+		},
+		"GONE_MANAGED": func(app *appTypes.App) error {
+			return SetEnvs(ctx, app, bindTypes.SetEnvArgs{ManagedBy: "terraform", PruneUnused: true})
+		},
+	}
+	for name, write := range writes {
+		dbApp, err := GetByName(ctx, a.Name)
+		c.Assert(err, check.IsNil)
+		err = SetEnvs(ctx, dbApp, bindTypes.SetEnvArgs{Envs: []bindTypes.EnvVar{{Name: name, Value: "s3cret", ManagedBy: "terraform"}}})
+		c.Assert(err, check.IsNil)
+		// an earlier removal reached the storage, but not the database
+		err = s.mockService.Secret.Put(ctx, "apps/myapp", withoutValues)
+		c.Assert(err, check.IsNil)
+
+		dbApp, err = GetByName(ctx, a.Name)
+		c.Assert(err, check.IsNil)
+		c.Assert(write(dbApp), check.IsNil)
+		dbApp, err = GetByName(ctx, a.Name)
+		c.Assert(err, check.IsNil)
+		_, ok := dbApp.Env[name]
+		c.Assert(ok, check.Equals, false)
+	}
+}
+
 func (s *S) TestUnsetEnvKeepServiceVariables(c *check.C) {
 	ctx := context.Background()
 	a := appTypes.App{
