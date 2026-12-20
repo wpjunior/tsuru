@@ -1525,11 +1525,15 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 
 	secretName := appSecretPrefix + depArgs.name
 
+	resolvedApp, err := provision.ResolveAppSecrets(ctx, opts.App)
+	if err != nil {
+		return err
+	}
 	ensureAppSecretOptions := &ensureAppSecretOptions{
 		writer:     m.writer,
 		client:     m.client,
 		secretName: secretName,
-		app:        opts.App,
+		app:        resolvedApp,
 		process:    opts.ProcessName,
 		version:    opts.Version,
 		dep:        oldDep,
@@ -1545,7 +1549,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		depName:       depArgs.name,
 		secretName:    secret.Name,
 		oldDeployment: oldDep,
-		app:           opts.App,
+		app:           resolvedApp,
 		process:       opts.ProcessName,
 		version:       opts.Version,
 		replicas:      opts.Replicas,

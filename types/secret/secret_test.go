@@ -52,3 +52,33 @@ func TestMockSecretStorage(t *testing.T) {
 
 	require.False(t, (&MockSecretStorage{Disabled: true}).Enabled())
 }
+
+func TestFromStorage(t *testing.T) {
+	enabled := &MockSecretStorage{}
+	tests := []struct {
+		name    string
+		storage SecretStorage
+		marker  *Marker
+		want    bool
+		wantErr bool
+	}{
+		{"noop, no marker", NoopStorage{}, nil, false, false},
+		{"noop, not pruned", NoopStorage{}, &Marker{Backend: "vault"}, false, false},
+		{"noop, pruned", NoopStorage{}, &Marker{Backend: "vault", Pruned: true}, false, true},
+		{"enabled, no marker", enabled, nil, false, false},
+		{"enabled, not pruned", enabled, &Marker{Backend: "vault"}, true, false},
+		{"enabled, pruned", enabled, &Marker{Backend: "vault", Pruned: true}, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := FromStorage(tt.storage, tt.marker)
+			require.Equal(t, tt.wantErr, err != nil)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestPaths(t *testing.T) {
+	require.Equal(t, "apps/myapp", Path("apps", "myapp"))
+	require.Equal(t, "apps/myapp/services/mysql/db1", ServicePath("apps", "myapp", "mysql", "db1"))
+}

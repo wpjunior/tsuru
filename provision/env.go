@@ -5,14 +5,19 @@
 package provision
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 
+	"github.com/pkg/errors"
 	"github.com/tsuru/config"
 	tsuruEnvs "github.com/tsuru/tsuru/envs"
+	"github.com/tsuru/tsuru/servicemanager"
 	appTypes "github.com/tsuru/tsuru/types/app"
 	bindTypes "github.com/tsuru/tsuru/types/bind"
+	"github.com/tsuru/tsuru/types/secret"
 )
 
 func WebProcessDefaultPort() string {
@@ -21,6 +26,60 @@ func WebProcessDefaultPort() string {
 		return "8888"
 	}
 	return fmt.Sprint(port)
+}
+
+// ResolveAppSecrets returns the app with the values of its private
+// environment variables. Call it before any code that needs the values. When
+// the values are in the secret storage, the result is a copy, so the values
+// never reach the database through a save of the original app.
+func ResolveAppSecrets(ctx context.Context, app *appTypes.App) (*appTypes.App, error) {
+	fromStorage, err := secret.FromStorage(servicemanager.Secret, app.SecretStorage)
+	if err != nil {
+		return nil, errors.Wrapf(err, "app %q", app.Name)
+	}
+	if !fromStorage {
+		return app, nil
+	}
+	paths := map[string]secret.Values{}
+	value := func(path, name string) (string, error) {
+		values, ok := paths[path]
+		if !ok {
+			values, err = servicemanager.Secret.Get(ctx, path)
+			if err != nil {
+				return "", errors.Wrapf(err, "unable to read the private variables of app %q from the secret storage", app.Name)
+			}
+			paths[path] = values
+		}
+		v, ok := values[name]
+		if !ok {
+			// an empty value here would reach the units as an empty secret
+			return "", errors.Errorf("private variable %q of app %q is not in the secret storage", name, app.Name)
+		}
+		return v, nil
+	}
+	resolved := *app
+	resolved.Env = make(map[string]bindTypes.EnvVar, len(app.Env))
+	for name, e := range app.Env {
+		if !e.Public {
+			e.Value, err = value(secret.Path("apps", app.Name), e.Name)
+			if err != nil {
+				return nil, err
+			}
+		}
+		resolved.Env[name] = e
+	}
+	resolved.ServiceEnvs = slices.Clone(app.ServiceEnvs)
+	for i := range resolved.ServiceEnvs {
+		e := &resolved.ServiceEnvs[i]
+		if e.Public {
+			continue
+		}
+		e.Value, err = value(secret.ServicePath("apps", app.Name, e.ServiceName, e.InstanceName), e.Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &resolved, nil
 }
 
 // Envs returns a map representing the apps environment variables.

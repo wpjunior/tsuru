@@ -9,6 +9,7 @@ package secret
 import (
 	"context"
 	"errors"
+	"fmt"
 )
 
 var ErrNotEnabled = errors.New("secret storage is not enabled")
@@ -56,4 +57,29 @@ func (NoopStorage) Put(ctx context.Context, path string, values Values) error {
 
 func (NoopStorage) Delete(ctx context.Context, path string) error {
 	return ErrNotEnabled
+}
+
+// FromStorage reports whether the private values of an owner (app or job)
+// must be read from s instead of the database, given the marker of the owner.
+func FromStorage(s SecretStorage, m *Marker) (bool, error) {
+	if s.Enabled() {
+		// no marker: the owner is not migrated yet
+		return m != nil, nil
+	}
+	if m != nil && m.Pruned {
+		return false, fmt.Errorf("private values are in the secret storage %q, which is not configured", m.Backend)
+	}
+	return false, nil
+}
+
+// Path returns the path of the private values of an owner. kind is "apps" or
+// "jobs". The storage adds its own prefix.
+func Path(kind, owner string) string {
+	return kind + "/" + owner
+}
+
+// ServicePath returns the path of the private values that a service instance
+// bind exports to an owner.
+func ServicePath(kind, owner, service, instance string) string {
+	return Path(kind, owner) + "/services/" + service + "/" + instance
 }
