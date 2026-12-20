@@ -115,39 +115,65 @@ func ResolveJobSecrets(ctx context.Context, job *jobTypes.Job) (*jobTypes.Job, e
 // Call the returned function after the database write, see putSecrets.
 func StoreAppSecrets(ctx context.Context, app *appTypes.App) (func(context.Context) error, error) {
 	owner := secretOwner{kind: "app", name: app.Name}
-	removeOld, err := putSecrets(ctx, owner, appSecretValues(owner, app))
+	marker, removeOld, err := storeSecrets(ctx, owner, slices.Collect(maps.Values(app.Env)), app.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
-	backend, _ := config.GetString("secrets:storage")
-	prune, _ := config.GetBool("secrets:prune-mongodb")
-	app.SecretStorage = &secret.Marker{Backend: backend, Pruned: prune}
-	if prune {
+	app.SecretStorage = marker
+	if marker.Pruned {
 		for name, e := range app.Env {
 			if !e.Public {
 				e.Value = ""
 				app.Env[name] = e
 			}
 		}
-		for i := range app.ServiceEnvs {
-			if !app.ServiceEnvs[i].Public {
-				app.ServiceEnvs[i].Value = ""
-			}
-		}
+		pruneServiceEnvs(app.ServiceEnvs)
 	}
 	return removeOld, nil
 }
 
-// appSecretValues groups the private values of the app by storage path.
-func appSecretValues(owner secretOwner, app *appTypes.App) map[string]secret.Values {
-	// always write the app path, so that an unset of the last private variable empties it
+// StoreJobSecrets does for a job what StoreAppSecrets does for an app. Call
+// ResolveJobSecrets first.
+func StoreJobSecrets(ctx context.Context, job *jobTypes.Job) (func(context.Context) error, error) {
+	owner := secretOwner{kind: "job", name: job.Name}
+	marker, removeOld, err := storeSecrets(ctx, owner, job.Spec.Envs, job.Spec.ServiceEnvs)
+	if err != nil {
+		return nil, err
+	}
+	job.SecretStorage = marker
+	if marker.Pruned {
+		for i := range job.Spec.Envs {
+			if !job.Spec.Envs[i].Public {
+				job.Spec.Envs[i].Value = ""
+			}
+		}
+		pruneServiceEnvs(job.Spec.ServiceEnvs)
+	}
+	return removeOld, nil
+}
+
+// storeSecrets writes the values of the private variables of the owner to
+// the secret storage and returns the marker that the owner must save.
+func storeSecrets(ctx context.Context, owner secretOwner, envs []bindTypes.EnvVar, serviceEnvs []bindTypes.ServiceEnvVar) (*secret.Marker, func(context.Context) error, error) {
+	removeOld, err := putSecrets(ctx, owner, secretValuesByPath(owner, envs, serviceEnvs))
+	if err != nil {
+		return nil, nil, err
+	}
+	backend, _ := config.GetString("secrets:storage")
+	prune, _ := config.GetBool("secrets:prune-mongodb")
+	return &secret.Marker{Backend: backend, Pruned: prune}, removeOld, nil
+}
+
+// secretValuesByPath groups the private values of the owner by storage path.
+func secretValuesByPath(owner secretOwner, envs []bindTypes.EnvVar, serviceEnvs []bindTypes.ServiceEnvVar) map[string]secret.Values {
+	// always write the owner path, so that an unset of the last private variable empties it
 	valuesByPath := map[string]secret.Values{owner.path(): {}}
-	for _, e := range app.Env {
+	for _, e := range envs {
 		if !e.Public {
 			valuesByPath[owner.path()][e.Name] = e.Value
 		}
 	}
-	for _, e := range app.ServiceEnvs {
+	for _, e := range serviceEnvs {
 		if e.Public {
 			continue
 		}
@@ -196,10 +222,26 @@ func putSecrets(ctx context.Context, owner secretOwner, valuesByPath map[string]
 	return removeOld, nil
 }
 
+func pruneServiceEnvs(serviceEnvs []bindTypes.ServiceEnvVar) {
+	for i := range serviceEnvs {
+		if !serviceEnvs[i].Public {
+			serviceEnvs[i].Value = ""
+		}
+	}
+}
+
 // DeleteAppBindSecrets removes from the secret storage the private values
 // that a service instance bind exports to the app.
 func DeleteAppBindSecrets(ctx context.Context, app *appTypes.App, serviceName, instanceName string) error {
-	owner := secretOwner{kind: "app", name: app.Name}
+	return deleteBindSecrets(ctx, secretOwner{kind: "app", name: app.Name}, serviceName, instanceName)
+}
+
+// DeleteJobBindSecrets does for a job what DeleteAppBindSecrets does for an app.
+func DeleteJobBindSecrets(ctx context.Context, job *jobTypes.Job, serviceName, instanceName string) error {
+	return deleteBindSecrets(ctx, secretOwner{kind: "job", name: job.Name}, serviceName, instanceName)
+}
+
+func deleteBindSecrets(ctx context.Context, owner secretOwner, serviceName, instanceName string) error {
 	path := owner.servicePath(bindTypes.ServiceEnvVar{ServiceName: serviceName, InstanceName: instanceName})
 	err := servicemanager.Secret.Delete(ctx, path)
 	return errors.Wrapf(err, "unable to remove the private variables of the instance %q of %s from the secret storage", instanceName, owner)
