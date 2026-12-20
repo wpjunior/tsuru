@@ -101,7 +101,7 @@ func RunServicePipeline(ctx context.Context, manager ServiceManager, oldVersionN
 	// read the secret storage once, before any change: every process and the
 	// rollback use the same values, and a storage failure cannot stop the
 	// pipeline between two processes
-	resolvedApp, err := provision.ResolveAppSecrets(ctx, args.App)
+	appWithSecrets, err := provision.ResolveAppSecrets(ctx, args.App)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func RunServicePipeline(ctx context.Context, manager ServiceManager, oldVersionN
 	)
 	return pipeline.Execute(ctx, &pipelineArgs{
 		manager:          manager,
-		app:              resolvedApp,
+		app:              appWithSecrets,
 		preserveVersions: args.PreserveVersions,
 		oldVersionNumber: oldVersionNumber,
 		oldVersion:       oldVersion,

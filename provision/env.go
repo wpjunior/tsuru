@@ -7,6 +7,7 @@ package provision
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -40,46 +41,86 @@ func ResolveAppSecrets(ctx context.Context, app *appTypes.App) (*appTypes.App, e
 	if !fromStorage {
 		return app, nil
 	}
-	paths := map[string]secret.Values{}
-	value := func(path, name string) (string, error) {
-		values, ok := paths[path]
-		if !ok {
-			values, err = servicemanager.Secret.Get(ctx, path)
-			if err != nil {
-				return "", errors.Wrapf(err, "unable to read the private variables of app %q from the secret storage", app.Name)
-			}
-			paths[path] = values
-		}
-		v, ok := values[name]
-		if !ok {
-			// an empty value here would reach the units as an empty secret
-			return "", errors.Errorf("private variable %q of app %q is not in the secret storage", name, app.Name)
-		}
-		return v, nil
+	appWithSecrets := *app
+	appWithSecrets.Env, err = envWithSecrets(ctx, app)
+	if err != nil {
+		return nil, err
 	}
-	resolved := *app
-	resolved.Env = make(map[string]bindTypes.EnvVar, len(app.Env))
-	for name, e := range app.Env {
-		if !e.Public {
-			e.Value, err = value(secret.Path("apps", app.Name), e.Name)
-			if err != nil {
-				return nil, err
-			}
-		}
-		resolved.Env[name] = e
+	appWithSecrets.ServiceEnvs, err = serviceEnvsWithSecrets(ctx, app)
+	if err != nil {
+		return nil, err
 	}
-	resolved.ServiceEnvs = slices.Clone(app.ServiceEnvs)
-	for i := range resolved.ServiceEnvs {
-		e := &resolved.ServiceEnvs[i]
+	return &appWithSecrets, nil
+}
+
+// envWithSecrets returns a copy of app.Env with the values of the private
+// variables.
+func envWithSecrets(ctx context.Context, app *appTypes.App) (map[string]bindTypes.EnvVar, error) {
+	values, err := secretGet(ctx, app.Name, secret.Path("apps", app.Name))
+	if err != nil {
+		return nil, err
+	}
+	envs := maps.Clone(app.Env)
+	for name, e := range envs {
 		if e.Public {
 			continue
 		}
-		e.Value, err = value(secret.ServicePath("apps", app.Name, e.ServiceName, e.InstanceName), e.Name)
+		e.Value, err = secretValue(app.Name, values, e.Name)
 		if err != nil {
 			return nil, err
 		}
+		envs[name] = e
 	}
-	return &resolved, nil
+	return envs, nil
+}
+
+// serviceEnvsWithSecrets returns a copy of app.ServiceEnvs with the values of
+// the private variables.
+func serviceEnvsWithSecrets(ctx context.Context, app *appTypes.App) ([]bindTypes.ServiceEnvVar, error) {
+	envs := slices.Clone(app.ServiceEnvs)
+
+	// read each service instance that has a private variable, one time
+	valuesByPath := map[string]secret.Values{}
+	for _, e := range envs {
+		path := secret.ServicePath("apps", app.Name, e.ServiceName, e.InstanceName)
+		if _, ok := valuesByPath[path]; ok || e.Public {
+			continue
+		}
+		values, err := secretGet(ctx, app.Name, path)
+		if err != nil {
+			return nil, err
+		}
+		valuesByPath[path] = values
+	}
+
+	// fill the private variables
+	for i := range envs {
+		e := &envs[i]
+		if e.Public {
+			continue
+		}
+		path := secret.ServicePath("apps", app.Name, e.ServiceName, e.InstanceName)
+		value, err := secretValue(app.Name, valuesByPath[path], e.Name)
+		if err != nil {
+			return nil, err
+		}
+		e.Value = value
+	}
+	return envs, nil
+}
+
+func secretGet(ctx context.Context, appName, path string) (secret.Values, error) {
+	values, err := servicemanager.Secret.Get(ctx, path)
+	return values, errors.Wrapf(err, "unable to read the private variables of app %q from the secret storage", appName)
+}
+
+func secretValue(appName string, values secret.Values, name string) (string, error) {
+	v, ok := values[name]
+	if !ok {
+		// an empty value here would reach the units as an empty secret
+		return "", errors.Errorf("private variable %q of app %q is not in the secret storage", name, appName)
+	}
+	return v, nil
 }
 
 // Envs returns a map representing the apps environment variables.
