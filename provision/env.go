@@ -196,6 +196,15 @@ func putSecrets(ctx context.Context, owner secretOwner, valuesByPath map[string]
 	return removeOld, nil
 }
 
+// DeleteAppBindSecrets removes from the secret storage the private values
+// that a service instance bind exports to the app.
+func DeleteAppBindSecrets(ctx context.Context, app *appTypes.App, serviceName, instanceName string) error {
+	owner := secretOwner{kind: "app", name: app.Name}
+	path := owner.servicePath(bindTypes.ServiceEnvVar{ServiceName: serviceName, InstanceName: instanceName})
+	err := servicemanager.Secret.Delete(ctx, path)
+	return errors.Wrapf(err, "unable to remove the private variables of the instance %q of %s from the secret storage", instanceName, owner)
+}
+
 // envWithSecrets returns a copy of the app envs with the values of the
 // private variables.
 func envWithSecrets(ctx context.Context, owner secretOwner, appEnvs map[string]bindTypes.EnvVar) (map[string]bindTypes.EnvVar, error) {
