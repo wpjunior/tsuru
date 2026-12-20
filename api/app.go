@@ -637,6 +637,11 @@ func updateApp(w http.ResponseWriter, r *http.Request, t auth.Token) (err error)
 		return err
 	}
 	defer func() { evt.Done(ctx, err) }()
+	// the app can change while event.New waits for the lock, so load it again
+	a, err = app.GetByName(ctx, appName)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := evt.CancelableContext(ctx)
 	defer cancel()
 	keepAliveWriter := tsuruIo.NewKeepAliveWriter(w, 30*time.Second, "")
