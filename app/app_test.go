@@ -1510,6 +1510,36 @@ func (s *S) TestRemoveInstanceRepairsValueMissingInSecretStorage(c *check.C) {
 	c.Assert(dbApp.ServiceEnvs, check.HasLen, 0)
 }
 
+func (s *S) TestRemoveInstanceKeepsValuesWhenDatabaseFails(c *check.C) {
+	ctx := context.Background()
+	s.mockService.Secret.Disabled = false
+	a := appTypes.App{Name: "myapp", TeamOwner: s.team.Name}
+	err := CreateApp(ctx, &a, s.user)
+	c.Assert(err, check.IsNil)
+	dbApp, err := GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	err = AddInstance(ctx, dbApp, bindTypes.AddInstanceArgs{Envs: []bindTypes.ServiceEnvVar{
+		{EnvVar: bindTypes.EnvVar{Name: "DATABASE_HOST", Value: "localhost"}, ServiceName: "service", InstanceName: "instance"},
+	}})
+	c.Assert(err, check.IsNil)
+
+	// the mock storage ignores the context, so only the database update fails
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	dbApp, err = GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	err = RemoveInstance(canceled, dbApp, bindTypes.RemoveInstanceArgs{ServiceName: "service", InstanceName: "instance"})
+	c.Assert(err, check.NotNil)
+
+	// the database still lists the bind, so its values must still be readable
+	dbApp, err = GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	c.Assert(dbApp.ServiceEnvs, check.HasLen, 1)
+	resolved, err := provision.ResolveAppSecrets(ctx, dbApp)
+	c.Assert(err, check.IsNil)
+	c.Assert(resolved.ServiceEnvs[0].Value, check.Equals, "localhost")
+}
+
 func (s *S) TestUnsetEnvKeepServiceVariables(c *check.C) {
 	ctx := context.Background()
 	a := appTypes.App{
