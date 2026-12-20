@@ -1510,6 +1510,11 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 		return err
 	}
 
+	err = loadAppSecrets(ctx, app)
+	if err != nil {
+		return err
+	}
+
 	if setEnvs.PruneUnused {
 		for name, value := range app.Env {
 			ok := envInSet(name, setEnvs.Envs)
@@ -1527,12 +1532,7 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 		setEnv(app, env)
 	}
 
-	collection, err := storagev2.AppsCollection()
-	if err != nil {
-		return err
-	}
-
-	_, err = collection.UpdateOne(ctx, mongoBSON.M{"name": app.Name}, mongoBSON.M{"$set": mongoBSON.M{"env": app.Env}})
+	err = saveAppEnvs(ctx, app)
 	if err != nil {
 		return err
 	}
@@ -1542,6 +1542,47 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 	}
 
 	return nil
+}
+
+// loadAppSecrets fills the app with the values of its private variables. A
+// write to the secret storage replaces the full set, so it needs all of them.
+func loadAppSecrets(ctx context.Context, app *appTypes.App) error {
+	appWithSecrets, err := provision.ResolveAppSecrets(ctx, app)
+	if err != nil {
+		return err
+	}
+	app.Env, app.ServiceEnvs = appWithSecrets.Env, appWithSecrets.ServiceEnvs
+	return nil
+}
+
+// saveAppEnvs saves the envs of the app. With the secret storage enabled, it
+// writes the private values of the app to the storage first, which also
+// migrates the app. The app must hold the values, see loadAppSecrets.
+func saveAppEnvs(ctx context.Context, app *appTypes.App) error {
+	update := mongoBSON.M{"$set": mongoBSON.M{"env": app.Env}}
+	if servicemanager.Secret.Enabled() {
+		err := provision.StoreAppSecrets(ctx, app)
+		if err != nil {
+			return err
+		}
+		update = mongoBSON.M{"$set": mongoBSON.M{
+			"env":           app.Env,
+			"serviceenvs":   app.ServiceEnvs,
+			"secretstorage": app.SecretStorage,
+		}}
+	} else if app.SecretStorage != nil {
+		// The storage was disabled after a dual write. The database is the
+		// source again and the copy in the storage is now out of date, so
+		// the app goes back to the state of an app that never migrated.
+		app.SecretStorage = nil
+		update["$unset"] = mongoBSON.M{"secretstorage": ""}
+	}
+	collection, err := storagev2.AppsCollection()
+	if err != nil {
+		return err
+	}
+	_, err = collection.UpdateOne(ctx, mongoBSON.M{"name": app.Name}, update)
+	return err
 }
 
 func validateEnvConflicts(app *appTypes.App, envNames []string) error {
@@ -1570,14 +1611,14 @@ func UnsetEnvs(ctx context.Context, app *appTypes.App, unsetEnvs bindTypes.Unset
 	if unsetEnvs.Writer != nil {
 		streamfmt.FprintlnSectionf(unsetEnvs.Writer, "Unsetting %d environment variables", len(unsetEnvs.VariableNames))
 	}
-	for _, name := range unsetEnvs.VariableNames {
-		delete(app.Env, name)
-	}
-	collection, err := storagev2.AppsCollection()
+	err := loadAppSecrets(ctx, app)
 	if err != nil {
 		return err
 	}
-	_, err = collection.UpdateOne(ctx, mongoBSON.M{"name": app.Name}, mongoBSON.M{"$set": mongoBSON.M{"env": app.Env}})
+	for _, name := range unsetEnvs.VariableNames {
+		delete(app.Env, name)
+	}
+	err = saveAppEnvs(ctx, app)
 	if err != nil {
 		return err
 	}

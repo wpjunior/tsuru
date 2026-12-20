@@ -106,6 +106,57 @@ func ResolveJobSecrets(ctx context.Context, job *jobTypes.Job) (*jobTypes.Job, e
 	return &jobWithSecrets, nil
 }
 
+// StoreAppSecrets writes the values of every private variable of the app to
+// the secret storage and sets the marker of the app. The app must hold the
+// values, so call ResolveAppSecrets first. When secrets:prune-mongodb is true,
+// it also removes the private values from the app, so that the caller saves
+// none in the database.
+func StoreAppSecrets(ctx context.Context, app *appTypes.App) error {
+	owner := secretOwner{kind: "app", name: app.Name}
+	// always write the app path, so that an unset of the last private variable empties it
+	valuesByPath := map[string]secret.Values{owner.path(): {}}
+	for _, e := range app.Env {
+		if !e.Public {
+			valuesByPath[owner.path()][e.Name] = e.Value
+		}
+	}
+	for _, e := range app.ServiceEnvs {
+		if e.Public {
+			continue
+		}
+		path := owner.servicePath(e)
+		if valuesByPath[path] == nil {
+			valuesByPath[path] = secret.Values{}
+		}
+		valuesByPath[path][e.Name] = e.Value
+	}
+	for path, values := range valuesByPath {
+		err := servicemanager.Secret.Put(ctx, path, values)
+		if err != nil {
+			return errors.Wrapf(err, "unable to write the private variables of %s to the secret storage", owner)
+		}
+	}
+
+	backend, _ := config.GetString("secrets:storage")
+	prune, _ := config.GetBool("secrets:prune-mongodb")
+	app.SecretStorage = &secret.Marker{Backend: backend, Pruned: prune}
+	if !prune {
+		return nil
+	}
+	for name, e := range app.Env {
+		if !e.Public {
+			e.Value = ""
+			app.Env[name] = e
+		}
+	}
+	for i := range app.ServiceEnvs {
+		if !app.ServiceEnvs[i].Public {
+			app.ServiceEnvs[i].Value = ""
+		}
+	}
+	return nil
+}
+
 // envWithSecrets returns a copy of the app envs with the values of the
 // private variables.
 func envWithSecrets(ctx context.Context, owner secretOwner, appEnvs map[string]bindTypes.EnvVar) (map[string]bindTypes.EnvVar, error) {
