@@ -3355,14 +3355,10 @@ func (s *S) TestGetEnvFromSecretStorage(c *check.C) {
 		},
 		SecretStorage: &secret.Marker{Backend: "vault", Pruned: true},
 	}
-	err := app.CreateApp(context.TODO(), &a, s.user)
+	// app creation reads the storage, then writes it with its own two private variables
+	err := s.mockService.Secret.Put(context.TODO(), "apps/everything-i-want", secret.Values{"DATABASE_PASSWORD": "s3cret"})
 	c.Assert(err, check.IsNil)
-	err = s.mockService.Secret.Put(context.TODO(), "apps/everything-i-want", secret.Values{
-		"DATABASE_PASSWORD": "s3cret",
-		// app creation stores these two as private variables
-		"TSURU_APPNAME": a.Name,
-		"TSURU_APPDIR":  appTypes.DefaultAppDir,
-	})
+	err = app.CreateApp(context.TODO(), &a, s.user)
 	c.Assert(err, check.IsNil)
 	for _, url := range []string{"/apps/everything-i-want/env?env=DATABASE_PASSWORD", "/apps/everything-i-want/env"} {
 		request, err := http.NewRequest("GET", url, nil)
@@ -6514,10 +6510,10 @@ func (s *S) TestListCertificates(c *check.C) {
 	recorder := httptest.NewRecorder()
 	s.testServer.ServeHTTP(recorder, request)
 	c.Assert(recorder.Code, check.Equals, http.StatusOK)
-	certs := map[string]secret.Values{}
+	certs := map[string]map[string]string{}
 	err = json.Unmarshal(recorder.Body.Bytes(), &certs)
 	c.Assert(err, check.IsNil)
-	c.Assert(certs, check.DeepEquals, map[string]secret.Values{
+	c.Assert(certs, check.DeepEquals, map[string]map[string]string{
 		"fake-tls": {
 			"app.io":                  string(testCert),
 			"myapp.faketlsrouter.com": "<mock cert>",
@@ -6544,10 +6540,10 @@ func (s *S) TestListCertificatesLegacy(c *check.C) {
 	recorder := httptest.NewRecorder()
 	s.testServer.ServeHTTP(recorder, request)
 	c.Assert(recorder.Code, check.Equals, http.StatusOK)
-	certs := map[string]secret.Values{}
+	certs := map[string]map[string]string{}
 	err = json.Unmarshal(recorder.Body.Bytes(), &certs)
 	c.Assert(err, check.IsNil)
-	c.Assert(certs, check.DeepEquals, map[string]secret.Values{
+	c.Assert(certs, check.DeepEquals, map[string]map[string]string{
 		"fake-tls": {
 			"app.io":                  string(testCert),
 			"myapp.faketlsrouter.com": "<mock cert>",
