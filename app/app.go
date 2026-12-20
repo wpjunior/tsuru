@@ -1562,17 +1562,20 @@ func loadAppSecrets(ctx context.Context, app *appTypes.App) error {
 // writes the private values of the app to the storage first, which also
 // migrates the app. The app must hold the values, see loadAppSecrets.
 func saveAppEnvs(ctx context.Context, app *appTypes.App) error {
-	update := mongoBSON.M{"$set": mongoBSON.M{"env": app.Env}}
+	set := mongoBSON.M{"env": app.Env}
+	update := mongoBSON.M{"$set": set}
 	if servicemanager.Secret.Enabled() {
+		wasPruned := app.SecretStorage != nil && app.SecretStorage.Pruned
 		err := provision.StoreAppSecrets(ctx, app)
 		if err != nil {
 			return err
 		}
-		update = mongoBSON.M{"$set": mongoBSON.M{
-			"env":           app.Env,
-			"serviceenvs":   app.ServiceEnvs,
-			"secretstorage": app.SecretStorage,
-		}}
+		set["secretstorage"] = app.SecretStorage
+		// Only a prune, or the way back from one, changes the service envs.
+		// In any other case this copy can be older than a bind, so leave them.
+		if wasPruned || app.SecretStorage.Pruned {
+			set["serviceenvs"] = app.ServiceEnvs
+		}
 	} else if app.SecretStorage != nil {
 		// The storage was disabled after a dual write. The database is the
 		// source again and the copy in the storage is now out of date, so
