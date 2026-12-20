@@ -31,6 +31,9 @@ secret of every app.
 - No breaking change: API, CLI, Terraform provider and provisioner behaviour are
   unchanged, and nothing changes at all without opt-in.
 - Running workloads never depend on the secret service.
+- The secret service is not a single point of failure. If it is unavailable,
+  only the operations that change secrets are blocked. Deploy, restart and
+  rollback continue with the values that are already in the cluster.
 
 ## Non-goals
 
@@ -138,6 +141,59 @@ Used by `env get`, deploy, restart and anything else that needs values:
 | enabled | absent                  | MongoDB (not migrated yet)                                |
 | enabled | present                 | secret service                                            |
 
+In the last row, every private variable that MongoDB lists for the owner must
+be in the secret service. If one is missing, the operation fails with an error
+that names the variable. tsurud never uses an empty value in its place.
+
+### Stale values when the secret service is unavailable
+
+This section comes from the review in
+[#2958](https://github.com/tsuru/tsuru/issues/2958#issuecomment-7851031872).
+
+tsuru already keeps a copy of the private values in the cluster: the Kubernetes
+`Secret` of each deployment and of each job (see "Delivery to workloads"). If
+`Get` returns an error in the last row of the read path table, tsurud uses that
+copy and the operation continues. This applies to the operations that deliver
+values to a workload: deploy (the build step included), restart, rollback, and
+any other operation that writes the deployment or the cron job again.
+
+The rules of the fallback:
+
+- Any error from `Get` starts the fallback. tsurud does not distinguish an
+  outage from a refused request, such as a wrong policy or an expired token.
+  The warning and the log show the error from the secret service.
+- MongoDB still decides which variables the workload gets, because the names
+  stay in MongoDB. The `Secret` gives only the values.
+- tsurud reads the `Secret` of the same deployment. If that `Secret` does not
+  exist (a new process, or a new version that runs next to the old one), tsurud
+  reads another `Secret` of the same app.
+- If the cluster has no `Secret` for the owner, the operation fails. This is
+  the case for the first deploy and for an app that moves to another cluster.
+- If a private variable is in MongoDB but not in the `Secret`, the operation
+  fails with an error that names the variable. tsurud never injects an empty
+  value in its place.
+- The fallback never writes to the secret service or to MongoDB.
+- `env get` does not use the fallback. It fails, because the API must never
+  show an old value as the current one.
+- The fallback is for a failed `Get` only. A pruned owner with no configured
+  backend (third row of the read path table) is a configuration error and
+  still fails.
+
+The values in the `Secret` can be older than the values in the secret service.
+Writes are blocked during the outage, so the only possible difference is a
+change that was made before the outage with `--no-restart` and not yet
+delivered. tsurud does not reconcile after the outage. The next deploy or
+restart reads the secret service and updates the `Secret`.
+
+tsurud tells the user and the operator each time it uses the fallback:
+
+- The output of the operation shows a warning, and the event log keeps it. The
+  warning says that the secret service is unavailable, that the operation uses
+  the private values already in the cluster, and that these values can be out
+  of date.
+- tsurud logs the error from the secret service and increments a Prometheus
+  counter, so that operators can alert on it.
+
 ### Write path and migration
 
 Migration is lazy and per owner. It happens on the first write after opt-in:
@@ -157,6 +213,13 @@ On every write while the storage is enabled:
 The first write migrates all private variables of the owner, not only the ones
 being changed, so an owner is either fully migrated or not migrated.
 
+"All" has no exception. App creation stores `TSURU_APPNAME` and `TSURU_APPDIR`
+as private variables, so the migration sends them too. tsurud computes these
+two values again at deploy time and does not use the stored copies. But if a
+private variable is missing in the secret service, the read path still fails.
+A migration that skips them breaks every deploy, restart and `env get` of the
+owner.
+
 The secret service is written first. If the MongoDB update fails, the operation
 returns an error and the user retries; the secret service keeps at most one
 extra version. There is no distributed transaction and no KV check-and-set:
@@ -173,7 +236,8 @@ writes the Kubernetes `Secret` that pods reference with `SecretKeyRef`
 agent or CSI driver is added to the clusters.
 
 Clusters configured with `disable-secrets` keep receiving private values inline
-in the pod spec; this RFC does not change that.
+in the pod spec. This RFC does not change that. tsurud writes the `Secret` in
+these clusters too, so the fallback for stale values works there.
 
 ### Events
 
@@ -194,17 +258,20 @@ are not rewritten; operators should expire or purge old deploy events.
 ### Failure behaviour
 
 The secret service is **not** in the critical path of running workloads. It is
-only needed for control-plane operations triggered by a developer.
+in the critical path only for the operations that change secrets and for
+`env get`.
 
-| Secret service down                                          | Effect                                                      |
-|--------------------------------------------------------------|-------------------------------------------------------------|
-| Running apps and jobs, autoscale, pod restarts by Kubernetes | Not affected: values are already in the Kubernetes `Secret` |
-| `env set`, `env unset`, bind, unbind                         | Fail with a clear error                                     |
-| `env get` of a migrated owner                                | Fails with a clear error                                    |
-| Deploy, restart, rollback of a migrated owner                | Fail with a clear error                                     |
+| Secret service down                                               | Effect                                                                     |
+|-------------------------------------------------------------------|----------------------------------------------------------------------------|
+| Running apps and jobs, autoscale, pod restarts by Kubernetes      | Not affected: values are already in the Kubernetes `Secret`                |
+| `env set`, `env unset`, bind, unbind                              | Fail with a clear error                                                    |
+| `env get` of a migrated owner                                     | Fails with a clear error                                                   |
+| Deploy, restart, rollback of a migrated owner                     | Continue with the stale values of the Kubernetes `Secret` and show a warning |
+| Deploy, restart, rollback with no `Secret` of the owner in the cluster | Fail with a clear error                                               |
 
-tsurud fails closed: no fallback write to MongoDB and no in-memory cache of
-values.
+Writes fail closed: there is no fallback write to MongoDB. tsurud keeps no
+in-memory cache of values. The only stale source is the Kubernetes `Secret`.
+The section about stale values gives the rules.
 
 ### Audit
 
@@ -271,6 +338,10 @@ service. This RFC rejects it for these reasons:
 
 This alternative also moves the at-rest problem to etcd and does not solve it.
 
+The `Secret` is still useful as a stale copy. If the secret service is
+unavailable, this RFC reads the values from it. The first and second reasons
+above are the limits of that fallback.
+
 ### Envelope encryption in MongoDB
 
 This alternative keeps the values in MongoDB and encrypts them. The encryption
@@ -306,6 +377,10 @@ work in case convergence is too slow.
   existing suites.
 - The read path table and the write/migration steps are covered with the fake
   for both values of `prune-mongodb`.
+- The fallback for stale values is covered with a fake that returns an error
+  on `Get` and the fake Kubernetes client: `Secret` present, `Secret` absent,
+  and a variable that is missing in the `Secret`. The tests make sure that the
+  warning is in the output of the operation.
 - The Vault backend has integration tests against `vault server -dev` in CI.
 
 ## Timeline
@@ -330,5 +405,8 @@ in.
    persisted.
 9. Vault backend: KV v2 client, `secrets:` configuration, authentication,
    integration tests.
+10. Stale values: when `Get` fails, deploy, restart and rollback of apps and
+    jobs read the Kubernetes `Secret`, with the warning, the log and the
+    counter.
 
-After PR 9, an installation can start phase 1 of the rollout.
+After PR 10, an installation can start phase 1 of the rollout.
