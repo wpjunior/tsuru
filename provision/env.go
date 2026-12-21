@@ -106,16 +106,26 @@ func ResolveJobSecrets(ctx context.Context, job *jobTypes.Job) (*jobTypes.Job, e
 	return &jobWithSecrets, nil
 }
 
-// StoreAppSecrets writes the values of every private variable of the app to
-// the secret storage and sets the marker of the app. The app must hold the
-// values, so call ResolveAppSecrets first. When secrets:prune-mongodb is true,
-// it also removes the private values from the app, so that the caller saves
+// EnvField is a field of an app or a job that holds environment variables.
+type EnvField int
+
+const (
+	EnvsField EnvField = iota
+	ServiceEnvsField
+)
+
+// StoreAppSecrets writes the values of the private variables in the changed
+// field of the app to the secret storage and sets the marker of the app. The
+// first write migrates the app, so it writes both fields. The other field can
+// be out of date in this copy of the app, so a later write leaves it. The app
+// must hold the values, so call ResolveAppSecrets first. When
+// secrets:prune-mongodb is true, it also removes the private values from the app, so that the caller saves
 // none in the database.
 //
 // Call the returned function after the database write, see putSecrets.
-func StoreAppSecrets(ctx context.Context, app *appTypes.App) (func(context.Context) error, error) {
+func StoreAppSecrets(ctx context.Context, app *appTypes.App, changed EnvField) (func(context.Context) error, error) {
 	owner := secretOwner{kind: "app", name: app.Name}
-	marker, removeOld, err := storeSecrets(ctx, owner, slices.Collect(maps.Values(app.Env)), app.ServiceEnvs)
+	marker, removeOld, err := storeSecrets(ctx, owner, app.SecretStorage, changed, slices.Collect(maps.Values(app.Env)), app.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
@@ -134,9 +144,9 @@ func StoreAppSecrets(ctx context.Context, app *appTypes.App) (func(context.Conte
 
 // StoreJobSecrets does for a job what StoreAppSecrets does for an app. Call
 // ResolveJobSecrets first.
-func StoreJobSecrets(ctx context.Context, job *jobTypes.Job) (func(context.Context) error, error) {
+func StoreJobSecrets(ctx context.Context, job *jobTypes.Job, changed EnvField) (func(context.Context) error, error) {
 	owner := secretOwner{kind: "job", name: job.Name}
-	marker, removeOld, err := storeSecrets(ctx, owner, job.Spec.Envs, job.Spec.ServiceEnvs)
+	marker, removeOld, err := storeSecrets(ctx, owner, job.SecretStorage, changed, job.Spec.Envs, job.Spec.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
@@ -154,8 +164,16 @@ func StoreJobSecrets(ctx context.Context, job *jobTypes.Job) (func(context.Conte
 
 // storeSecrets writes the values of the private variables of the owner to
 // the secret storage and returns the marker that the owner must save.
-func storeSecrets(ctx context.Context, owner secretOwner, envs []bindTypes.EnvVar, serviceEnvs []bindTypes.ServiceEnvVar) (*secret.Marker, func(context.Context) error, error) {
-	removeOld, err := putSecrets(ctx, owner, secretValuesByPath(owner, envs, serviceEnvs))
+func storeSecrets(ctx context.Context, owner secretOwner, current *secret.Marker, changed EnvField, envs []bindTypes.EnvVar, serviceEnvs []bindTypes.ServiceEnvVar) (*secret.Marker, func(context.Context) error, error) {
+	// a migrated owner gets only the paths of the changed field, see StoreAppSecrets
+	if current != nil && changed == EnvsField {
+		serviceEnvs = nil
+	}
+	valuesByPath := secretValuesByPath(owner, envs, serviceEnvs)
+	if current != nil && changed == ServiceEnvsField {
+		delete(valuesByPath, owner.path())
+	}
+	removeOld, err := putSecrets(ctx, owner, valuesByPath)
 	if err != nil {
 		return nil, nil, err
 	}

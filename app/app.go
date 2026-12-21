@@ -1558,29 +1558,21 @@ func loadAppSecrets(ctx context.Context, app *appTypes.App) error {
 	return nil
 }
 
-// envField is a field of the app that holds environment variables.
-type envField int
-
-const (
-	appEnvs envField = iota
-	appServiceEnvs
-)
-
 // saveAppEnvs saves the app after a change of its envs.
 func saveAppEnvs(ctx context.Context, app *appTypes.App) error {
-	return saveAppEnvField(ctx, app, appEnvs)
+	return saveAppEnvField(ctx, app, provision.EnvsField)
 }
 
 // saveAppServiceEnvs saves the app after a change of its service envs.
 func saveAppServiceEnvs(ctx context.Context, app *appTypes.App) error {
-	return saveAppEnvField(ctx, app, appServiceEnvs)
+	return saveAppEnvField(ctx, app, provision.ServiceEnvsField)
 }
 
 // saveAppEnvField saves the envs of the app. changed is the field that the
 // caller changed. With the secret storage enabled, it writes
 // the private values of the app to the storage first, which also migrates the
 // app. The app must hold the values, see loadAppSecrets.
-func saveAppEnvField(ctx context.Context, app *appTypes.App, changed envField) error {
+func saveAppEnvField(ctx context.Context, app *appTypes.App, changed provision.EnvField) error {
 	set := mongoBSON.M{}
 	update := mongoBSON.M{"$set": set}
 	removeOld := func(context.Context) error { return nil }
@@ -1588,7 +1580,7 @@ func saveAppEnvField(ctx context.Context, app *appTypes.App, changed envField) e
 	if servicemanager.Secret.Enabled() {
 		wasPruned := app.SecretStorage != nil && app.SecretStorage.Pruned
 		var err error
-		removeOld, err = provision.StoreAppSecrets(ctx, app)
+		removeOld, err = provision.StoreAppSecrets(ctx, app, changed)
 		if err != nil {
 			return err
 		}
@@ -1603,10 +1595,10 @@ func saveAppEnvField(ctx context.Context, app *appTypes.App, changed envField) e
 		app.SecretStorage = nil
 		update["$unset"] = mongoBSON.M{"secretstorage": ""}
 	}
-	if both || changed == appEnvs {
+	if both || changed == provision.EnvsField {
 		set["env"] = app.Env
 	}
-	if both || changed == appServiceEnvs {
+	if both || changed == provision.ServiceEnvsField {
 		set["serviceenvs"] = app.ServiceEnvs
 	}
 	collection, err := storagev2.AppsCollection()

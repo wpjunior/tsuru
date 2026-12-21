@@ -367,7 +367,7 @@ func (*jobService) AddServiceEnv(ctx context.Context, job *jobTypes.Job, addArgs
 		return err
 	}
 	job.Spec.ServiceEnvs = append(job.Spec.ServiceEnvs, addArgs.Envs...)
-	return saveJobEnvField(ctx, job, jobServiceEnvs)
+	return saveJobEnvField(ctx, job, provision.ServiceEnvsField)
 }
 
 func (*jobService) RemoveServiceEnv(ctx context.Context, job *jobTypes.Job, removeArgs jobTypes.RemoveInstanceArgs) error {
@@ -394,7 +394,7 @@ func (*jobService) RemoveServiceEnv(ctx context.Context, job *jobTypes.Job, remo
 	if err != nil {
 		return err
 	}
-	err = saveJobEnvField(ctx, job, jobServiceEnvs)
+	err = saveJobEnvField(ctx, job, provision.ServiceEnvsField)
 	if err != nil {
 		return err
 	}
@@ -569,7 +569,7 @@ func SetEnvs(ctx context.Context, job *jobTypes.Job, setEnvs bindTypes.SetEnvArg
 	}
 	job.Spec.Envs = sortedEnvs(mapEnvs)
 
-	err = saveJobEnvField(ctx, job, jobEnvs)
+	err = saveJobEnvField(ctx, job, provision.EnvsField)
 	if err != nil {
 		return err
 	}
@@ -608,7 +608,7 @@ func UnsetEnvs(ctx context.Context, job *jobTypes.Job, unsetEnvs bindTypes.Unset
 		return err
 	}
 
-	err = saveJobEnvField(ctx, job, jobEnvs)
+	err = saveJobEnvField(ctx, job, provision.EnvsField)
 	if err != nil {
 		return err
 	}
@@ -641,19 +641,11 @@ func loadJobSecrets(ctx context.Context, job *jobTypes.Job) error {
 	return nil
 }
 
-// envField is a field of the job that holds environment variables.
-type envField int
-
-const (
-	jobEnvs envField = iota
-	jobServiceEnvs
-)
-
 // saveJobEnvField saves the envs of the job. changed is the field that the
 // caller changed. With the secret storage enabled, it writes the private
 // values of the job to the storage first, which also migrates the job. The
 // job must hold the values, see loadJobSecrets.
-func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed envField) error {
+func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed provision.EnvField) error {
 	set := mongoBSON.M{}
 	update := mongoBSON.M{"$set": set}
 	removeOld := func(context.Context) error { return nil }
@@ -661,7 +653,7 @@ func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed envField) e
 	if servicemanager.Secret.Enabled() {
 		wasPruned := job.SecretStorage != nil && job.SecretStorage.Pruned
 		var err error
-		removeOld, err = provision.StoreJobSecrets(ctx, job)
+		removeOld, err = provision.StoreJobSecrets(ctx, job, changed)
 		if err != nil {
 			return err
 		}
@@ -676,10 +668,10 @@ func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed envField) e
 		job.SecretStorage = nil
 		update["$unset"] = mongoBSON.M{"secretstorage": ""}
 	}
-	if both || changed == jobEnvs {
+	if both || changed == provision.EnvsField {
 		set["spec.envs"] = job.Spec.Envs
 	}
-	if both || changed == jobServiceEnvs {
+	if both || changed == provision.ServiceEnvsField {
 		set["spec.serviceenvs"] = job.Spec.ServiceEnvs
 	}
 	collection, err := storagev2.JobsCollection()
