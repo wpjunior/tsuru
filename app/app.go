@@ -1587,7 +1587,7 @@ func saveAppEnvField(ctx context.Context, app *appTypes.App, changed provision.E
 		set["secretstorage"] = app.SecretStorage
 		// Only a prune, or the way back from one, changes the other field.
 		// In any other case this copy of it can be out of date, so leave it.
-		both = wasPruned || app.SecretStorage.Pruned
+		both = wasPruned != app.SecretStorage.Pruned
 	} else if app.SecretStorage != nil {
 		// The storage was disabled after a dual write. The database is the
 		// source again and the copy in the storage is now out of date, so

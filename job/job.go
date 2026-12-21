@@ -660,7 +660,7 @@ func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed provision.E
 		set["secretstorage"] = job.SecretStorage
 		// Only a prune, or the way back from one, changes the other field.
 		// In any other case this copy of it can be out of date, so leave it.
-		both = wasPruned || job.SecretStorage.Pruned
+		both = wasPruned != job.SecretStorage.Pruned
 	} else if job.SecretStorage != nil {
 		// The storage was disabled after a dual write. The database is the
 		// source again and the copy in the storage is now out of date, so
