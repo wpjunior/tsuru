@@ -61,21 +61,16 @@ func ResolveAppSecrets(ctx context.Context, app *appTypes.App) (*appTypes.App, e
 	if !fromStorage {
 		return app, nil
 	}
-	return appWithSecrets(ctx, owner, app, storageSource(owner))
-}
-
-func appWithSecrets(ctx context.Context, owner secretOwner, app *appTypes.App, src secretSource) (*appTypes.App, error) {
-	var err error
-	result := *app
-	result.Env, err = envWithSecrets(ctx, owner, src, app.Env)
+	appWithSecrets := *app
+	appWithSecrets.Env, err = envWithSecrets(ctx, owner, app.Env)
 	if err != nil {
 		return nil, err
 	}
-	result.ServiceEnvs, err = serviceEnvsWithSecrets(ctx, owner, src, app.ServiceEnvs)
+	appWithSecrets.ServiceEnvs, err = serviceEnvsWithSecrets(ctx, owner, app.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
-	return &result, nil
+	return &appWithSecrets, nil
 }
 
 // ResolveJobSecrets does for a job what ResolveAppSecrets does for an app.
@@ -88,31 +83,27 @@ func ResolveJobSecrets(ctx context.Context, job *jobTypes.Job) (*jobTypes.Job, e
 	if !fromStorage {
 		return job, nil
 	}
-	return jobWithSecrets(ctx, owner, job, storageSource(owner))
-}
-
-func jobWithSecrets(ctx context.Context, owner secretOwner, job *jobTypes.Job, src secretSource) (*jobTypes.Job, error) {
-	values, err := src.get(ctx, owner.path())
+	values, err := secretGet(ctx, owner, owner.path())
 	if err != nil {
 		return nil, err
 	}
-	result := *job
-	result.Spec.Envs = slices.Clone(job.Spec.Envs)
-	for i := range result.Spec.Envs {
-		e := &result.Spec.Envs[i]
+	jobWithSecrets := *job
+	jobWithSecrets.Spec.Envs = slices.Clone(job.Spec.Envs)
+	for i := range jobWithSecrets.Spec.Envs {
+		e := &jobWithSecrets.Spec.Envs[i]
 		if e.Public {
 			continue
 		}
-		e.Value, err = secretValue(owner, src, values, e.Name)
+		e.Value, err = secretValue(owner, values, e.Name)
 		if err != nil {
 			return nil, err
 		}
 	}
-	result.Spec.ServiceEnvs, err = serviceEnvsWithSecrets(ctx, owner, src, job.Spec.ServiceEnvs)
+	jobWithSecrets.Spec.ServiceEnvs, err = serviceEnvsWithSecrets(ctx, owner, job.Spec.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
-	return &result, nil
+	return &jobWithSecrets, nil
 }
 
 // EnvField is a field of an app or a job that holds environment variables.
@@ -320,8 +311,8 @@ func deleteBindSecrets(ctx context.Context, owner secretOwner, serviceName, inst
 
 // envWithSecrets returns a copy of the app envs with the values of the
 // private variables.
-func envWithSecrets(ctx context.Context, owner secretOwner, src secretSource, appEnvs map[string]bindTypes.EnvVar) (map[string]bindTypes.EnvVar, error) {
-	values, err := src.get(ctx, owner.path())
+func envWithSecrets(ctx context.Context, owner secretOwner, appEnvs map[string]bindTypes.EnvVar) (map[string]bindTypes.EnvVar, error) {
+	values, err := secretGet(ctx, owner, owner.path())
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +321,7 @@ func envWithSecrets(ctx context.Context, owner secretOwner, src secretSource, ap
 		if e.Public {
 			continue
 		}
-		e.Value, err = secretValue(owner, src, values, e.Name)
+		e.Value, err = secretValue(owner, values, e.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +332,7 @@ func envWithSecrets(ctx context.Context, owner secretOwner, src secretSource, ap
 
 // serviceEnvsWithSecrets returns a copy of the service envs of the owner with
 // the values of the private variables.
-func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, src secretSource, serviceEnvs []bindTypes.ServiceEnvVar) ([]bindTypes.ServiceEnvVar, error) {
+func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, serviceEnvs []bindTypes.ServiceEnvVar) ([]bindTypes.ServiceEnvVar, error) {
 	envs := slices.Clone(serviceEnvs)
 
 	// read each service instance that has a private variable, one time
@@ -351,7 +342,7 @@ func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, src secretSo
 		if _, ok := valuesByPath[path]; ok || e.Public {
 			continue
 		}
-		values, err := src.get(ctx, path)
+		values, err := secretGet(ctx, owner, path)
 		if err != nil {
 			return nil, err
 		}
@@ -364,7 +355,7 @@ func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, src secretSo
 		if e.Public {
 			continue
 		}
-		value, err := secretValue(owner, src, valuesByPath[owner.servicePath(*e)], e.Name)
+		value, err := secretValue(owner, valuesByPath[owner.servicePath(*e)], e.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -374,8 +365,7 @@ func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, src secretSo
 }
 
 // storageGetError is an error of Get on the secret storage. It is the only
-// error that starts the fallback to the copy in the cluster, see
-// ResolveAppSecretsWithFallback.
+// error that starts the fallback, see ResolveAppSecretsWithFallback.
 type storageGetError struct{ error }
 
 func (e storageGetError) Unwrap() error { return e.error }
@@ -393,27 +383,11 @@ func secretPut(ctx context.Context, owner secretOwner, path string, values secre
 	return errors.Wrapf(err, "unable to write the private variables of %s to the secret storage", owner)
 }
 
-// secretSource is where a resolve reads the values of private variables: the
-// secret storage, or the copy in the cluster.
-type secretSource struct {
-	name string
-	get  func(ctx context.Context, path string) (secret.Values, error)
-}
-
-func storageSource(owner secretOwner) secretSource {
-	return secretSource{
-		name: "the secret storage",
-		get: func(ctx context.Context, path string) (secret.Values, error) {
-			return secretGet(ctx, owner, path)
-		},
-	}
-}
-
-func secretValue(owner secretOwner, src secretSource, values secret.Values, name string) (string, error) {
+func secretValue(owner secretOwner, values secret.Values, name string) (string, error) {
 	v, ok := values[name]
 	if !ok {
 		// an empty value here would reach the units as an empty secret
-		return "", errors.Errorf("private variable %q of %s is not in %s", name, owner, src.name)
+		return "", errors.Errorf("private variable %q of %s is not in the secret storage", name, owner)
 	}
 	return v, nil
 }

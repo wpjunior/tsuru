@@ -66,6 +66,9 @@ var (
 
 func buildJobSpec(job *jobTypes.Job, client *ClusterClient, labels, annotations map[string]string) (batchv1.JobSpec, error) {
 	disableSecrets := client.disableSecrets(job.Pool)
+	if disableSecrets && job.SecretsUnresolved {
+		return batchv1.JobSpec{}, errDisabledSecretsUnresolved
+	}
 
 	jSpec := job.Spec
 
@@ -358,6 +361,15 @@ func ensureSecretForJob(ctx context.Context, client *ClusterClient, job *jobType
 	if !oldSecretNotFound && err != nil {
 		return nil, errors.WithStack(err)
 	}
+	if job.SecretsUnresolved {
+		if oldSecretNotFound {
+			oldSecret = nil
+		}
+		data, err = keptSecretData(secretName, oldSecret, data)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	secret := apiv1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -417,7 +429,7 @@ func (p *kubernetesProvisioner) EnsureJob(ctx context.Context, job *jobTypes.Job
 	}
 	// read the secret storage once, before any change in the cluster. With no
 	// writer here, a fallback shows only in the log and the counter.
-	jobWithSecrets, err := ResolveJobSecretsWithFallback(ctx, client, job, nil)
+	jobWithSecrets, err := provision.ResolveJobSecretsWithFallback(ctx, job, nil)
 	if err != nil {
 		return err
 	}

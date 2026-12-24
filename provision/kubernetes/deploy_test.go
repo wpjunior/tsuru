@@ -3498,7 +3498,7 @@ func (s *S) TestServiceManagerDeployServiceStaleValues(c *check.C) {
 	require.NoError(s.t, deploy())
 	waitDep()
 
-	// the storage fails: the deploy uses the Secret in the cluster
+	// the storage fails: the deploy keeps the Secret in the cluster
 	s.mockService.Secret.GetErr = errors.New("vault is down")
 	out.Reset()
 	require.NoError(s.t, deploy())
@@ -3510,13 +3510,13 @@ func (s *S) TestServiceManagerDeployServiceStaleValues(c *check.C) {
 
 	// a variable that the Secret does not have fails the deploy
 	a.Env["OTHER"] = bindTypes.EnvVar{Name: "OTHER"}
-	require.ErrorContains(s.t, deploy(), `private variable "OTHER" of app "myapp" is not in the copy in the cluster`)
+	require.ErrorContains(s.t, deploy(), `the Secret "tsuru-app-myapp-p1" has no value of the private variable "OTHER"`)
 	delete(a.Env, "OTHER")
 
-	// with no Secret of the app in the cluster, the deploy fails
+	// with no Secret in the cluster, the deploy fails
 	err = s.client.Clientset.CoreV1().Secrets(ns).Delete(context.TODO(), appSecretPrefix+"myapp-p1", metav1.DeleteOptions{})
 	require.NoError(s.t, err)
-	require.ErrorContains(s.t, deploy(), `vault is down. The cluster has no copy of the private variables of app "myapp"`)
+	require.ErrorContains(s.t, deploy(), `the cluster has no Secret "tsuru-app-myapp-p1" to keep`)
 }
 
 func (s *S) TestServiceManagerDeployServiceWithVolumes(c *check.C) {
