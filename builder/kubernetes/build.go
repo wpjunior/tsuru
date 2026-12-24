@@ -126,7 +126,7 @@ func (b *kubernetesBuilder) BuildJob(ctx context.Context, job *jobTypes.Job, opt
 	dstImages := make([]string, 0, 2)
 	dstImages = append(dstImages, dstImage)
 
-	jobWithSecrets, err := provision.ResolveJobSecrets(ctx, job)
+	jobWithSecrets, err := provisionk8s.ResolveJobSecretsWithFallback(ctx, cc, job, w)
 	if err != nil {
 		return "", err
 	}
@@ -310,7 +310,7 @@ func (b *kubernetesBuilder) buildContainerImage(ctx context.Context, app *apptyp
 		}
 	}
 
-	appWithSecrets, err := provision.ResolveAppSecrets(ctx, app)
+	appWithSecrets, err := provisionk8s.ResolveAppSecretsWithFallback(ctx, cc, app, w)
 	if err != nil {
 		return nil, err
 	}
