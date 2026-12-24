@@ -52,11 +52,6 @@ type App struct {
 	// SecretStorage is set once private env values were written to a secret
 	// storage; nil means values live in the database.
 	SecretStorage *secret.Marker `json:"-" bson:",omitempty"`
-
-	// SecretsUnresolved is set on a copy when the secret storage failed and
-	// the private variables have no values. The provisioner then keeps the
-	// values that the cluster already has. It is never saved.
-	SecretsUnresolved bool `json:"-" bson:"-"`
 }
 
 var CertIssuerDotReplacement = "_dot_"

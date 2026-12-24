@@ -66,7 +66,7 @@ var (
 
 func buildJobSpec(job *jobTypes.Job, client *ClusterClient, labels, annotations map[string]string) (batchv1.JobSpec, error) {
 	disableSecrets := client.disableSecrets(job.Pool)
-	if disableSecrets && job.SecretsUnresolved {
+	if disableSecrets && job.SecretStorage.IsUnresolved() {
 		return batchv1.JobSpec{}, errDisabledSecretsUnresolved
 	}
 
@@ -361,7 +361,7 @@ func ensureSecretForJob(ctx context.Context, client *ClusterClient, job *jobType
 	if !oldSecretNotFound && err != nil {
 		return nil, errors.WithStack(err)
 	}
-	if job.SecretsUnresolved {
+	if job.SecretStorage.IsUnresolved() {
 		if oldSecretNotFound {
 			oldSecret = nil
 		}

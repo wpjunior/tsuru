@@ -47,8 +47,8 @@ func (s *S) TestResolveAppSecretsWithFallback(c *check.C) {
 	a := migratedApp()
 	got, err := provision.ResolveAppSecretsWithFallback(context.TODO(), a, &out)
 	c.Assert(err, check.IsNil)
-	c.Assert(got.SecretsUnresolved, check.Equals, true)
-	c.Assert(a.SecretsUnresolved, check.Equals, false)
+	c.Assert(got.SecretStorage.Unresolved, check.Equals, true)
+	c.Assert(a.SecretStorage.Unresolved, check.Equals, false)
 	c.Assert(out.String(), check.Matches, "(?s).*"+fallbackWarning+".*")
 }
 
@@ -62,6 +62,6 @@ func (s *S) TestResolveJobSecretsWithFallback(c *check.C) {
 	}
 	got, err := provision.ResolveJobSecretsWithFallback(context.TODO(), j, nil)
 	c.Assert(err, check.IsNil)
-	c.Assert(got.SecretsUnresolved, check.Equals, true)
-	c.Assert(j.SecretsUnresolved, check.Equals, false)
+	c.Assert(got.SecretStorage.Unresolved, check.Equals, true)
+	c.Assert(j.SecretStorage.Unresolved, check.Equals, false)
 }
