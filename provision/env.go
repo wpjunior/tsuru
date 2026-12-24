@@ -275,6 +275,34 @@ func DeleteJobBindSecrets(ctx context.Context, job *jobTypes.Job, serviceName, i
 	return deleteBindSecrets(ctx, secretOwner{kind: "job", name: job.Name}, serviceName, instanceName)
 }
 
+// DeleteAppSecrets removes from the secret storage every path of the app:
+// the app path and the path of each bind.
+func DeleteAppSecrets(ctx context.Context, app *appTypes.App) error {
+	return deleteOwnerSecrets(ctx, secretOwner{kind: "app", name: app.Name}, app.ServiceEnvs)
+}
+
+// DeleteJobSecrets does for a job what DeleteAppSecrets does for an app.
+func DeleteJobSecrets(ctx context.Context, job *jobTypes.Job) error {
+	return deleteOwnerSecrets(ctx, secretOwner{kind: "job", name: job.Name}, job.Spec.ServiceEnvs)
+}
+
+func deleteOwnerSecrets(ctx context.Context, owner secretOwner, serviceEnvs []bindTypes.ServiceEnvVar) error {
+	if !servicemanager.Secret.Enabled() {
+		return nil
+	}
+	paths := map[string]bool{owner.path(): true}
+	for _, e := range serviceEnvs {
+		paths[owner.servicePath(e)] = true
+	}
+	for path := range paths {
+		err := servicemanager.Secret.Delete(ctx, path)
+		if err != nil {
+			return errors.Wrapf(err, "unable to remove the private variables of %s from the secret storage", owner)
+		}
+	}
+	return nil
+}
+
 func deleteBindSecrets(ctx context.Context, owner secretOwner, serviceName, instanceName string) error {
 	path := owner.servicePath(bindTypes.ServiceEnvVar{ServiceName: serviceName, InstanceName: instanceName})
 	err := servicemanager.Secret.Delete(ctx, path)
