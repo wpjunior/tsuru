@@ -16,6 +16,8 @@ var _ SecretStorage = &MockSecretStorage{}
 // value is ready to use and is enabled.
 type MockSecretStorage struct {
 	Disabled bool
+	// GetErr, when set, is the error of every Get.
+	GetErr error
 
 	mu   sync.Mutex
 	data map[string]Values
@@ -24,6 +26,9 @@ type MockSecretStorage struct {
 func (m *MockSecretStorage) Enabled() bool { return !m.Disabled }
 
 func (m *MockSecretStorage) Get(ctx context.Context, path string) (Values, error) {
+	if m.GetErr != nil {
+		return nil, m.GetErr
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return maps.Clone(m.data[path]), nil

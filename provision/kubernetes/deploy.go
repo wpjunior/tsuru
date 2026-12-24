@@ -1056,6 +1056,10 @@ type serviceManager struct {
 
 var _ servicecommon.ServiceManager = &serviceManager{}
 
+func (m *serviceManager) ResolveAppSecrets(ctx context.Context, a *appTypes.App) (*appTypes.App, error) {
+	return ResolveAppSecretsWithFallback(ctx, m.client, a, m.writer)
+}
+
 func (m *serviceManager) CleanupServices(ctx context.Context, a *appTypes.App, deployedVersion int, preserveOldVersions bool) error {
 	depGroups, err := deploymentsDataForApp(ctx, m.client, a)
 	if err != nil {

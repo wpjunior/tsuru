@@ -415,8 +415,9 @@ func (p *kubernetesProvisioner) EnsureJob(ctx context.Context, job *jobTypes.Job
 	if err != nil {
 		return err
 	}
-	// read the secret storage once, before any change in the cluster
-	jobWithSecrets, err := provision.ResolveJobSecrets(ctx, job)
+	// read the secret storage once, before any change in the cluster. With no
+	// writer here, a fallback shows only in the log and the counter.
+	jobWithSecrets, err := ResolveJobSecretsWithFallback(ctx, client, job, nil)
 	if err != nil {
 		return err
 	}
