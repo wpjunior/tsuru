@@ -1524,8 +1524,7 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 	}
 
 	// The load comes after the removals, so that it does not need the value
-	// of a variable that this call removes. A retry then repairs an app
-	// whose earlier write reached the secret storage but not the database.
+	// of a variable that this call removes.
 	err = loadAppSecrets(ctx, app)
 	if err != nil {
 		return err
