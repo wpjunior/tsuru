@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package secret
+package vault
 
 import (
 	"context"
@@ -18,8 +18,6 @@ import (
 	"github.com/tsuru/tsuru/types/secret"
 )
 
-var _ secret.SecretStorage = &vaultStorage{}
-
 // vaultStorage keeps the values in a KV v2 secrets engine of Vault. Each path
 // of tsuru is one secret, and each variable is one key of it.
 type vaultStorage struct {
@@ -27,8 +25,8 @@ type vaultStorage struct {
 	prefix string
 }
 
-// newVaultStorage reads secrets:vault and logs in to Vault.
-func newVaultStorage(ctx context.Context) (*vaultStorage, error) {
+// New reads secrets:vault and logs in to Vault.
+func New(ctx context.Context) (secret.SecretStorage, error) {
 	// DefaultConfig reads VAULT_ADDR and the other VAULT_ variables
 	cfg := vaultapi.DefaultConfig()
 	if cfg.Error != nil {
