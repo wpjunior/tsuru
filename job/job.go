@@ -367,7 +367,7 @@ func (*jobService) AddServiceEnv(ctx context.Context, job *jobTypes.Job, addArgs
 		return err
 	}
 	job.Spec.ServiceEnvs = append(job.Spec.ServiceEnvs, addArgs.Envs...)
-	return saveJobEnvField(ctx, job, provision.ServiceEnvsField)
+	return saveJobEnvField(ctx, job, provision.ServiceEnvsField, addArgs.Envs)
 }
 
 func (*jobService) RemoveServiceEnv(ctx context.Context, job *jobTypes.Job, removeArgs jobTypes.RemoveInstanceArgs) error {
@@ -394,7 +394,7 @@ func (*jobService) RemoveServiceEnv(ctx context.Context, job *jobTypes.Job, remo
 	if err != nil {
 		return err
 	}
-	err = saveJobEnvField(ctx, job, provision.ServiceEnvsField)
+	err = saveJobEnvField(ctx, job, provision.ServiceEnvsField, nil)
 	if err != nil {
 		return err
 	}
@@ -569,7 +569,7 @@ func SetEnvs(ctx context.Context, job *jobTypes.Job, setEnvs bindTypes.SetEnvArg
 	}
 	job.Spec.Envs = sortedEnvs(mapEnvs)
 
-	err = saveJobEnvField(ctx, job, provision.EnvsField)
+	err = saveJobEnvField(ctx, job, provision.EnvsField, nil)
 	if err != nil {
 		return err
 	}
@@ -608,7 +608,7 @@ func UnsetEnvs(ctx context.Context, job *jobTypes.Job, unsetEnvs bindTypes.Unset
 		return err
 	}
 
-	err = saveJobEnvField(ctx, job, provision.EnvsField)
+	err = saveJobEnvField(ctx, job, provision.EnvsField, nil)
 	if err != nil {
 		return err
 	}
@@ -645,7 +645,7 @@ func loadJobSecrets(ctx context.Context, job *jobTypes.Job) error {
 // caller changed. With the secret storage enabled, it writes the private
 // values of the job to the storage first, which also migrates the job. The
 // job must hold the values, see loadJobSecrets.
-func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed provision.EnvField) error {
+func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed provision.EnvField, added []bindTypes.ServiceEnvVar) error {
 	set := mongoBSON.M{}
 	update := mongoBSON.M{"$set": set}
 	removeOld := func(context.Context) error { return nil }
@@ -653,7 +653,7 @@ func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed provision.E
 	if servicemanager.Secret.Enabled() {
 		wasPruned := job.SecretStorage != nil && job.SecretStorage.Pruned
 		var err error
-		removeOld, err = provision.StoreJobSecrets(ctx, job, changed)
+		removeOld, err = provision.StoreJobSecrets(ctx, job, changed, added)
 		if err != nil {
 			return err
 		}

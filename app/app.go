@@ -1560,19 +1560,19 @@ func loadAppSecrets(ctx context.Context, app *appTypes.App) error {
 
 // saveAppEnvs saves the app after a change of its envs.
 func saveAppEnvs(ctx context.Context, app *appTypes.App) error {
-	return saveAppEnvField(ctx, app, provision.EnvsField)
+	return saveAppEnvField(ctx, app, provision.EnvsField, nil)
 }
 
 // saveAppServiceEnvs saves the app after a change of its service envs.
-func saveAppServiceEnvs(ctx context.Context, app *appTypes.App) error {
-	return saveAppEnvField(ctx, app, provision.ServiceEnvsField)
+func saveAppServiceEnvs(ctx context.Context, app *appTypes.App, added []bindTypes.ServiceEnvVar) error {
+	return saveAppEnvField(ctx, app, provision.ServiceEnvsField, added)
 }
 
 // saveAppEnvField saves the envs of the app. changed is the field that the
 // caller changed. With the secret storage enabled, it writes
 // the private values of the app to the storage first, which also migrates the
 // app. The app must hold the values, see loadAppSecrets.
-func saveAppEnvField(ctx context.Context, app *appTypes.App, changed provision.EnvField) error {
+func saveAppEnvField(ctx context.Context, app *appTypes.App, changed provision.EnvField, added []bindTypes.ServiceEnvVar) error {
 	set := mongoBSON.M{}
 	update := mongoBSON.M{"$set": set}
 	removeOld := func(context.Context) error { return nil }
@@ -1580,7 +1580,7 @@ func saveAppEnvField(ctx context.Context, app *appTypes.App, changed provision.E
 	if servicemanager.Secret.Enabled() {
 		wasPruned := app.SecretStorage != nil && app.SecretStorage.Pruned
 		var err error
-		removeOld, err = provision.StoreAppSecrets(ctx, app, changed)
+		removeOld, err = provision.StoreAppSecrets(ctx, app, changed, added)
 		if err != nil {
 			return err
 		}
@@ -1739,7 +1739,7 @@ func AddInstance(ctx context.Context, app *appTypes.App, addArgs bindTypes.AddIn
 		return err
 	}
 	app.ServiceEnvs = append(app.ServiceEnvs, addArgs.Envs...)
-	err = saveAppServiceEnvs(ctx, app)
+	err = saveAppServiceEnvs(ctx, app, addArgs.Envs)
 	if err != nil {
 		return err
 	}
@@ -1770,7 +1770,7 @@ func RemoveInstance(ctx context.Context, app *appTypes.App, removeArgs bindTypes
 	if err != nil {
 		return err
 	}
-	err = saveAppServiceEnvs(ctx, app)
+	err = saveAppServiceEnvs(ctx, app, nil)
 	if err != nil {
 		return err
 	}
