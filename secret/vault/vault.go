@@ -48,14 +48,9 @@ func New(ctx context.Context) (secret.SecretStorage, error) {
 		}
 	case "kubernetes":
 		role, _ := config.GetString("secrets:vault:auth:role")
-		auth, err := kubernetes.NewKubernetesAuth(role)
-		if err != nil {
-			return nil, fmt.Errorf("unable to read the kubernetes service account token: %w", err)
-		}
-		err = keepLoggedIn(ctx, client, auth)
-		if err != nil {
-			return nil, err
-		}
+		keepLoggedIn(ctx, client, func() (vaultapi.AuthMethod, error) {
+			return kubernetes.NewKubernetesAuth(role)
+		})
 	default:
 		return nil, fmt.Errorf("unknown vault auth method %q in secrets:vault:auth:method, the options are: kubernetes, token", method)
 	}
@@ -67,28 +62,33 @@ func New(ctx context.Context) (secret.SecretStorage, error) {
 	return &vaultStorage{kv: client.KVv2(mount), prefix: strings.Trim(prefix, "/")}, nil
 }
 
-// keepLoggedIn logs in, then renews the token in the background while Vault
-// allows it, and logs in again when the token reaches its maximum TTL.
-func keepLoggedIn(ctx context.Context, client *vaultapi.Client, auth vaultapi.AuthMethod) error {
-	// Login also sets the token of the client
-	token, err := client.Auth().Login(ctx, auth)
-	if err != nil {
-		return fmt.Errorf("unable to log in to vault: %w", err)
-	}
+// keepLoggedIn logs in to Vault, then keeps the token alive in the
+// background: it renews the token while Vault allows it, and logs in again
+// when the token reaches its maximum TTL. A failed login does not stop
+// tsurud. Until a login works, only the operations on secrets fail.
+func keepLoggedIn(ctx context.Context, client *vaultapi.Client, newAuth func() (vaultapi.AuthMethod, error)) {
+	token, err := login(ctx, client, newAuth)
 	go func() {
 		for {
-			watchToken(client, token)
-			for {
-				token, err = client.Auth().Login(ctx, auth)
-				if err == nil {
-					break
-				}
-				log.Errorf("[secret-storage] unable to log in to vault: %s", err)
+			if err == nil {
+				watchToken(client, token)
+			} else {
+				log.Errorf("[secret-storage] unable to log in to vault, retrying in 10 seconds: %s", err)
 				time.Sleep(10 * time.Second)
 			}
+			token, err = login(ctx, client, newAuth)
 		}
 	}()
-	return nil
+}
+
+// login builds the auth method on each call, because Kubernetes rotates the
+// service account token in its file. Login also sets the token of the client.
+func login(ctx context.Context, client *vaultapi.Client, newAuth func() (vaultapi.AuthMethod, error)) (*vaultapi.Secret, error) {
+	auth, err := newAuth()
+	if err != nil {
+		return nil, err
+	}
+	return client.Auth().Login(ctx, auth)
 }
 
 // watchToken renews the token and returns when Vault does not renew it again.
