@@ -114,18 +114,21 @@ const (
 	ServiceEnvsField
 )
 
-// StoreAppSecrets writes the values of the private variables in the changed
-// field of the app to the secret storage and sets the marker of the app. The
-// first write migrates the app, so it writes both fields. The other field can
-// be out of date in this copy of the app, so a later write leaves it. The app
+// StoreAppSecrets writes the values of the private variables that the write
+// changes to the secret storage and sets the marker of the app. The first
+// write migrates the app, so it writes every path. A later write of the envs
+// writes only the app path, and a later bind writes only the paths of the
+// added service envs. The other paths can be out of date in this copy of the
+// app, so a later write leaves them. An unbind writes no path, because the
+// caller deletes the path of the instance. The app
 // must hold the values, so call ResolveAppSecrets first. When
 // secrets:prune-mongodb is true, it also removes the private values from the app, so that the caller saves
 // none in the database.
 //
 // Call the returned function after the database write, see putSecrets.
-func StoreAppSecrets(ctx context.Context, app *appTypes.App, changed EnvField) (func(context.Context) error, error) {
+func StoreAppSecrets(ctx context.Context, app *appTypes.App, changed EnvField, added []bindTypes.ServiceEnvVar) (func(context.Context) error, error) {
 	owner := secretOwner{kind: "app", name: app.Name}
-	marker, removeOld, err := storeSecrets(ctx, owner, app.SecretStorage, changed, slices.Collect(maps.Values(app.Env)), app.ServiceEnvs)
+	marker, removeOld, err := storeSecrets(ctx, owner, app.SecretStorage, changed, added, slices.Collect(maps.Values(app.Env)), app.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
@@ -144,9 +147,9 @@ func StoreAppSecrets(ctx context.Context, app *appTypes.App, changed EnvField) (
 
 // StoreJobSecrets does for a job what StoreAppSecrets does for an app. Call
 // ResolveJobSecrets first.
-func StoreJobSecrets(ctx context.Context, job *jobTypes.Job, changed EnvField) (func(context.Context) error, error) {
+func StoreJobSecrets(ctx context.Context, job *jobTypes.Job, changed EnvField, added []bindTypes.ServiceEnvVar) (func(context.Context) error, error) {
 	owner := secretOwner{kind: "job", name: job.Name}
-	marker, removeOld, err := storeSecrets(ctx, owner, job.SecretStorage, changed, job.Spec.Envs, job.Spec.ServiceEnvs)
+	marker, removeOld, err := storeSecrets(ctx, owner, job.SecretStorage, changed, added, job.Spec.Envs, job.Spec.ServiceEnvs)
 	if err != nil {
 		return nil, err
 	}
@@ -164,14 +167,11 @@ func StoreJobSecrets(ctx context.Context, job *jobTypes.Job, changed EnvField) (
 
 // storeSecrets writes the values of the private variables of the owner to
 // the secret storage and returns the marker that the owner must save.
-func storeSecrets(ctx context.Context, owner secretOwner, current *secret.Marker, changed EnvField, envs []bindTypes.EnvVar, serviceEnvs []bindTypes.ServiceEnvVar) (*secret.Marker, func(context.Context) error, error) {
-	// a migrated owner gets only the paths of the changed field, see StoreAppSecrets
-	if current != nil && changed == EnvsField {
-		serviceEnvs = nil
-	}
+func storeSecrets(ctx context.Context, owner secretOwner, current *secret.Marker, changed EnvField, added []bindTypes.ServiceEnvVar, envs []bindTypes.EnvVar, serviceEnvs []bindTypes.ServiceEnvVar) (*secret.Marker, func(context.Context) error, error) {
 	valuesByPath := secretValuesByPath(owner, envs, serviceEnvs)
-	if current != nil && changed == ServiceEnvsField {
-		delete(valuesByPath, owner.path())
+	if current != nil {
+		// a migrated owner gets only the paths that this write changes, see StoreAppSecrets
+		keepChangedPaths(valuesByPath, owner, changed, added)
 	}
 	removeOld, err := putSecrets(ctx, owner, valuesByPath)
 	if err != nil {
@@ -180,6 +180,22 @@ func storeSecrets(ctx context.Context, owner secretOwner, current *secret.Marker
 	backend, _ := config.GetString("secrets:storage")
 	prune, _ := config.GetBool("secrets:prune-mongodb")
 	return &secret.Marker{Backend: backend, Pruned: prune}, removeOld, nil
+}
+
+// keepChangedPaths removes from valuesByPath every path that the write does
+// not change: the owner path when changed is the envs, and the paths of the
+// added service envs.
+func keepChangedPaths(valuesByPath map[string]secret.Values, owner secretOwner, changed EnvField, added []bindTypes.ServiceEnvVar) {
+	changedPaths := map[string]bool{}
+	if changed == EnvsField {
+		changedPaths[owner.path()] = true
+	}
+	for _, e := range added {
+		changedPaths[owner.servicePath(e)] = true
+	}
+	maps.DeleteFunc(valuesByPath, func(path string, _ secret.Values) bool {
+		return !changedPaths[path]
+	})
 }
 
 // secretValuesByPath groups the private values of the owner by storage path.
