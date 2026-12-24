@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package secret
+package vault
 
 import (
 	"context"
@@ -21,13 +21,9 @@ func setConfig(t *testing.T, values map[string]any) {
 	}
 }
 
-func TestSecretServiceConfigErrors(t *testing.T) {
-	setConfig(t, map[string]any{"secrets:storage": "other"})
-	if _, err := SecretService(); err == nil {
-		t.Error("expected an error for an unknown storage")
-	}
-	setConfig(t, map[string]any{"secrets:storage": "vault", "secrets:vault:auth:method": "other"})
-	if _, err := SecretService(); err == nil {
+func TestNewUnknownAuthMethod(t *testing.T) {
+	setConfig(t, map[string]any{"secrets:vault:auth:method": "other"})
+	if _, err := New(context.Background()); err == nil {
 		t.Error("expected an error for an unknown auth method")
 	}
 }
@@ -35,17 +31,16 @@ func TestSecretServiceConfigErrors(t *testing.T) {
 // TestVaultStorage runs against a real Vault, for example:
 //
 //	vault server -dev -dev-root-token-id=root
-//	VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root go test ./secret/
+//	VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=root go test ./secret/vault/
 func TestVaultStorage(t *testing.T) {
 	if os.Getenv("VAULT_ADDR") == "" || os.Getenv("VAULT_TOKEN") == "" {
 		t.Skip("set VAULT_ADDR and VAULT_TOKEN to run the tests against a vault server")
 	}
 	setConfig(t, map[string]any{
-		"secrets:storage":           "vault",
 		"secrets:vault:auth:method": "token",
 		"secrets:vault:path-prefix": "tsuru-test",
 	})
-	s, err := SecretService()
+	s, err := New(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
