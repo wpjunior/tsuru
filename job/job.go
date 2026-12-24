@@ -553,8 +553,7 @@ func SetEnvs(ctx context.Context, job *jobTypes.Job, setEnvs bindTypes.SetEnvArg
 	}
 
 	// The load comes after the removals, so that it does not need the value
-	// of a variable that this call removes. A retry then repairs a job whose
-	// earlier write reached the secret storage but not the database.
+	// of a variable that this call removes.
 	job.Spec.Envs = sortedEnvs(mapEnvs)
 	err := loadJobSecrets(ctx, job)
 	if err != nil {
