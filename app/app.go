@@ -824,7 +824,7 @@ func Delete(ctx context.Context, app *appTypes.App, evt *event.Event, requestID 
 		// after the database, so that a failed removal keeps an app that works
 		err = provision.DeleteAppSecrets(ctx, app)
 		if err != nil {
-			logErr("Unable to remove the private variables", err)
+			logErr("Secret storage", err)
 		}
 	}
 	// NOTE: some provisioners hold apps' info on their own (e.g. apps.tsuru.io
