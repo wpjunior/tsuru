@@ -15,6 +15,7 @@ import (
 	"github.com/tsuru/tsuru/log"
 	appTypes "github.com/tsuru/tsuru/types/app"
 	jobTypes "github.com/tsuru/tsuru/types/job"
+	"github.com/tsuru/tsuru/types/secret"
 )
 
 var secretFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -27,7 +28,7 @@ var secretFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
 // ResolveAppSecretsWithFallback is ResolveAppSecrets for the operations that
 // update the workload of an app: deploy, restart and rollback. When Get on
 // the secret storage fails, it returns a copy of the app with
-// SecretsUnresolved set, and the provisioner keeps the values in the
+// SecretStorage.Unresolved set, and the provisioner keeps the values in the
 // cluster, which can be out of date. It writes a warning to w.
 func ResolveAppSecretsWithFallback(ctx context.Context, app *appTypes.App, w io.Writer) (*appTypes.App, error) {
 	result, err := ResolveAppSecrets(ctx, app)
@@ -36,7 +37,7 @@ func ResolveAppSecretsWithFallback(ctx context.Context, app *appTypes.App, w io.
 	}
 	fallback(err, secretOwner{kind: "app", name: app.Name}, w)
 	unresolved := *app
-	unresolved.SecretsUnresolved = true
+	unresolved.SecretStorage = unresolvedMarker(app.SecretStorage)
 	return &unresolved, nil
 }
 
@@ -49,8 +50,16 @@ func ResolveJobSecretsWithFallback(ctx context.Context, job *jobTypes.Job, w io.
 	}
 	fallback(err, secretOwner{kind: "job", name: job.Name}, w)
 	unresolved := *job
-	unresolved.SecretsUnresolved = true
+	unresolved.SecretStorage = unresolvedMarker(job.SecretStorage)
 	return &unresolved, nil
+}
+
+// unresolvedMarker returns a copy of m with Unresolved set. m is never nil
+// here, because only an owner with a marker reads the storage.
+func unresolvedMarker(m *secret.Marker) *secret.Marker {
+	result := *m
+	result.Unresolved = true
+	return &result
 }
 
 func isStorageGetError(err error) bool {

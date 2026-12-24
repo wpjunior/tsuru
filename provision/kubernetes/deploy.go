@@ -621,7 +621,7 @@ func ensureAppSecret(ctx context.Context, opts *ensureAppSecretOptions) (*apiv1.
 		oldSecret = nil
 	}
 	envs := appSecretEnvs(opts.app, opts.process, opts.version)
-	if opts.app.SecretsUnresolved {
+	if opts.app.SecretStorage.IsUnresolved() {
 		envs, err = keptSecretData(opts.secretName, oldSecret, envs)
 		if err != nil {
 			return nil, err
@@ -674,8 +674,9 @@ func ensureAppSecret(ctx context.Context, opts *ensureAppSecretOptions) (*apiv1.
 }
 
 // keptSecretData returns the data of the Secret in the cluster, for an owner
-// with SecretsUnresolved. The Secret must have a key for each private
-// variable in want, because a pod that refers to a missing key does not start.
+// whose secret storage marker is unresolved. The Secret must have a key for
+// each private variable in want, because a pod that refers to a missing key
+// does not start.
 func keptSecretData(name string, old *apiv1.Secret, want map[string][]byte) (map[string][]byte, error) {
 	if old == nil {
 		return nil, errors.Errorf("the secret storage is unavailable and the cluster has no Secret %q to keep", name)
@@ -787,7 +788,7 @@ func createAppDeployment(ctx context.Context, opts *createAppDeploymentOptions) 
 	maxSurge := opts.client.maxSurge(opts.app.Pool)
 	maxUnavailable := opts.client.maxUnavailable(opts.app.Pool)
 	disableSecrets := opts.client.disableSecrets(opts.app.Pool)
-	if disableSecrets && opts.app.SecretsUnresolved {
+	if disableSecrets && opts.app.SecretStorage.IsUnresolved() {
 		return false, nil, nil, errDisabledSecretsUnresolved
 	}
 
