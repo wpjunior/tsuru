@@ -35,9 +35,9 @@ import (
 var (
 	// AnnotationsACMEKey defines the common annotation used to enable acme-tls
 	AnnotationsACMEKey = "kubernetes.io/tls-acme"
-	labelCNameIngress  = "tsuru.io/is-cname-ingress"
-	AnnotationsCNames  = "tsuru.io/cnames"
-	AnnotationFreeze   = "tsuru.io/freeze"
+	labelCNameIngress  = "router.tsuru.io/is-cname-ingress"
+	AnnotationsCNames  = "router.tsuru.io/cnames"
+	AnnotationFreeze   = "router.tsuru.io/freeze"
 
 	defaultClassOpt          = "class"
 	defaultOptsAsAnnotations = map[string]string{
@@ -819,12 +819,17 @@ func (s *ingressRouter) fillIngressMeta(i *networkingV1.Ingress, routerOpts Opts
 }
 
 func (s *clusterClients) validateCustomIssuer(ctx context.Context, resource CertManagerIssuerData, ns string) error {
-	mapping, err := s.RESTMapper.RESTMapping(schema.GroupKind{
-		Group: resource.group,
-		Kind:  resource.kind,
-	})
+	gk := schema.GroupKind{Group: resource.group, Kind: resource.kind}
+	mapping, err := s.RESTMapper.RESTMapping(gk)
 	if err != nil {
-		return err
+		// The issuer CRD may be newer than the cached discovery, so reload it once.
+		if r, ok := s.RESTMapper.(meta.ResettableRESTMapper); ok {
+			r.Reset()
+			mapping, err = s.RESTMapper.RESTMapping(gk)
+		}
+		if err != nil {
+			return err
+		}
 	}
 
 	resourceClient := s.DynamicClient.Resource(mapping.Resource)

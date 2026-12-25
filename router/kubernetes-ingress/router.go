@@ -57,7 +57,8 @@ func createRouter(routerName string, config router.ConfigGetter) (router.Router,
 		return nil, errors.Errorf("invalid mode %q, use %q or %q", mode, modeIngress, modeIngressNginx)
 	}
 	r.instance, _ = config.GetString("instance")
-	if v, _ := config.GetString("ingress-domain"); v != "" {
+	// An empty ingress-domain is valid: the app's domain-suffix opt then decides the host.
+	if v, err := config.GetString("ingress-domain"); err == nil {
 		r.DomainSuffix = v
 	}
 	r.IngressClass, _ = config.GetString("ingress-class")
@@ -201,8 +202,7 @@ func cachedClientsFor(cluster *provTypes.Cluster, timeout time.Duration) (cached
 		clients: &clusterClients{
 			Client:        prov,
 			DynamicClient: dynamicClient,
-			// shortcut: discovery is cached per client set, so an issuer CRD installed later is found only after the cluster changes or tsurud restarts.
-			RESTMapper: restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(prov.Discovery())),
+			RESTMapper:    restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(prov.Discovery())),
 		},
 	}
 	clientsCache[cluster.Name] = cached

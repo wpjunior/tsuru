@@ -409,7 +409,7 @@ func TestIngressEnsureWithCNames(t *testing.T) {
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
 	expectedIngress.Annotations["ann1"] = "val1"
 	expectedIngress.Annotations["ann2"] = "val2"
-	expectedIngress.Annotations["tsuru.io/cnames"] = "test.io,www.test.io"
+	expectedIngress.Annotations["router.tsuru.io/cnames"] = "test.io,www.test.io"
 	expectedIngress.Annotations["tsuru.io/some-annotation"] = "true"
 
 	assert.Equal(t, expectedIngress, foundIngress)
@@ -418,7 +418,7 @@ func TestIngressEnsureWithCNames(t *testing.T) {
 	require.NoError(t, err)
 
 	expectedIngress.Name = "kubernetes-router-cname-test.io"
-	expectedIngress.Labels["tsuru.io/is-cname-ingress"] = "true"
+	expectedIngress.Labels["router.tsuru.io/is-cname-ingress"] = "true"
 	expectedIngress.OwnerReferences = []metav1.OwnerReference{
 		{
 			APIVersion:         "networking.k8s.io/v1",
@@ -428,7 +428,7 @@ func TestIngressEnsureWithCNames(t *testing.T) {
 			BlockOwnerDeletion: new(true),
 		},
 	}
-	delete(expectedIngress.Annotations, "tsuru.io/cnames")
+	delete(expectedIngress.Annotations, "router.tsuru.io/cnames")
 	delete(expectedIngress.Annotations, "cert-manager.io/cluster-issuer") // cert-manager.io/cluster-issuer is not allowed on cname ingress when acme is disabled
 
 	expectedIngress.Spec.Rules[0] = networkingV1.IngressRule{
@@ -624,7 +624,7 @@ func TestIngressEnsureRemoveCertAnnotations(t *testing.T) {
 	expectedIngress.Labels["XPTO"] = "true"
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
-	expectedIngress.Labels["tsuru.io/is-cname-ingress"] = "true"
+	expectedIngress.Labels["router.tsuru.io/is-cname-ingress"] = "true"
 	expectedIngress.Annotations["ann1"] = "val1"
 	expectedIngress.Annotations["ann2"] = "val2"
 	expectedIngress.Annotations["cert-manager.io/common-name"] = "test.io"
@@ -674,7 +674,7 @@ func TestIngressEnsureRemoveCertAnnotations(t *testing.T) {
 	expectedIngress.Labels["XPTO"] = "true"
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
-	expectedIngress.Labels["tsuru.io/is-cname-ingress"] = "true"
+	expectedIngress.Labels["router.tsuru.io/is-cname-ingress"] = "true"
 	expectedIngress.Annotations["ann1"] = "val1"
 	expectedIngress.Annotations["ann2"] = "val2"
 	delete(expectedIngress.Annotations, "cert-manager.io/common-name")
@@ -729,7 +729,7 @@ func TestIngressEnsureHTTPOnly(t *testing.T) {
 	expectedIngress.Labels["XPTO"] = "true"
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
-	expectedIngress.Labels["tsuru.io/is-cname-ingress"] = "true"
+	expectedIngress.Labels["router.tsuru.io/is-cname-ingress"] = "true"
 	expectedIngress.Annotations["ann1"] = "val1"
 	expectedIngress.Annotations["ann2"] = "val2"
 	delete(expectedIngress.Annotations, "cert-manager.io/common-name")
@@ -1643,7 +1643,7 @@ func TestEnsureWithTLSAndCName(t *testing.T) {
 	expectedIngress := defaultIngress("test", "default")
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
-	expectedIngress.Annotations["tsuru.io/cnames"] = "test.io"
+	expectedIngress.Annotations["router.tsuru.io/cnames"] = "test.io"
 	expectedIngress.Annotations["kubernetes.io/tls-acme"] = "true"
 	expectedIngress.Annotations["cert-manager.io/cluster-issuer"] = "letsencrypt-prod"
 	expectedIngress.Spec.TLS = []networkingV1.IngressTLS{
@@ -1669,7 +1669,7 @@ func TestEnsureWithTLSAndCName(t *testing.T) {
 			BlockOwnerDeletion: new(true),
 		},
 	}
-	expectedIngress.Labels["tsuru.io/is-cname-ingress"] = "true"
+	expectedIngress.Labels["router.tsuru.io/is-cname-ingress"] = "true"
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
 
@@ -1698,7 +1698,7 @@ func TestEnsureWithTLSAndCNameAndAcmeCName(t *testing.T) {
 	expectedIngress := defaultIngress("test", "default")
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
-	expectedIngress.Annotations["tsuru.io/cnames"] = "test.io"
+	expectedIngress.Annotations["router.tsuru.io/cnames"] = "test.io"
 	expectedIngress.Annotations["kubernetes.io/tls-acme"] = "true"
 	expectedIngress.Spec.TLS = []networkingV1.IngressTLS{
 		{
@@ -1725,7 +1725,7 @@ func TestEnsureWithTLSAndCNameAndAcmeCName(t *testing.T) {
 	}
 	expectedIngress.Labels["tsuru.io/app-name"] = "test"
 	expectedIngress.Labels["tsuru.io/app-team"] = "default"
-	expectedIngress.Labels["tsuru.io/is-cname-ingress"] = "true"
+	expectedIngress.Labels["router.tsuru.io/is-cname-ingress"] = "true"
 	expectedIngress.Annotations["kubernetes.io/tls-acme"] = "true"
 
 	expectedIngress.Spec.TLS = []networkingV1.IngressTLS{

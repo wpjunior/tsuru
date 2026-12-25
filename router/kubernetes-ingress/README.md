@@ -12,7 +12,7 @@ Create a router with `tsuru router-add`, the type `kubernetes-ingress`, and the 
 |---|---|---|---|
 | `mode` | `ingress` | `-controller-modes` | `ingress` or `ingress-nginx`. `ingress-nginx` sets `ingress-class` to `nginx` and `ingress-annotations-prefix` to `nginx.ingress.kubernetes.io`. |
 | `instance` | empty | `X-Router-Instance` header | Part of every object name. |
-| `ingress-domain` | `local` | `-ingress-domain` | The domain of the app address, as in `<app>.<ingress-domain>`. |
+| `ingress-domain` | `local` | `-ingress-domain` | The domain of the app address, as in `<app>.<ingress-domain>`. If you set it to empty, the app's `domain-suffix` opt decides the domain. |
 | `ingress-class` | empty | `-ingress-class` | The default ingress class. |
 | `use-ingress-class-name` | `false` | `-use-ingress-class-name` | If true, the class goes in `spec.ingressClassName` and not in an annotation. |
 | `ingress-annotations-prefix` | empty | `-ingress-annotations-prefix` | The prefix of annotations made from opts. |
@@ -40,3 +40,9 @@ Do these steps for each router:
 5. In the same update, send `api-url`, `headers`, `multi-cluster`, and `debug` as null. `tsuru router-update` merges the configuration and does not replace it, so old keys stay unless you clear them.
 6. For a router defined in `tsuru.conf`, edit `routers:<name>` there instead.
 7. Run `tsuru app-router-list` on a few apps, and make sure that the addresses and the status did not change.
+
+### Routers with `multi-cluster`
+
+If the `api` router had `multi-cluster: true`, kubernetes-router ignored most of its flags for that router. It created the objects with an empty domain, so the app's `domain-suffix` opt decided the host. It also used no `-ingress-http-port`, no `-opts-to-ingress-annotations`, no `-k8s-labels`, and no `-k8s-annotations`. In `ingress` mode, it used no `-ingress-annotations-prefix`. The mode came from the path of `api-url`: `/api/ingress` is `ingress`, and `/api/nginx-ingress` is `ingress-nginx`.
+
+So for such a router, set only these keys: `mode`, `instance`, `ingress-class`, `use-ingress-class-name`, `ingress-address-scheme`, and `default-opts`. Also set `ingress-domain` to empty. If you copy the other flags, the hosts, labels, and annotations of every Ingress change.
