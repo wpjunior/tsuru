@@ -161,15 +161,23 @@ func (k *ingressRouter) forApp(ctx context.Context, app *appTypes.App) (*appClus
 	return &appCluster{clusterClients: clients, namespace: namespace}, nil
 }
 
-// addDefaultOpts is a copy of the one in router/api.
+// addDefaultOpts adds the tsuru.io/app-teamowner opt, as router/api did. The
+// app-pool and app-teams opts that router/api also added never reached the
+// Ingress, so they are not added here.
 func addDefaultOpts(app *appTypes.App, opts map[string]any) map[string]any {
-	mergedOpts := make(map[string]any)
-	maps.Copy(mergedOpts, opts)
-	prefix := "tsuru.io/"
-	mergedOpts[prefix+"app-pool"] = app.Pool
-	mergedOpts[prefix+"app-teamowner"] = app.TeamOwner
-	mergedOpts[prefix+"app-teams"] = app.Teams
+	mergedOpts := maps.Clone(opts)
+	if mergedOpts == nil {
+		mergedOpts = map[string]any{}
+	}
+	mergedOpts["tsuru.io/app-teamowner"] = app.TeamOwner
 	return mergedOpts
+}
+
+// instrument records a call in the router metrics, as router/api did for
+// each request to kubernetes-router. Use it as defer k.instrument(&err)().
+func (k *ingressRouter) instrument(err *error) func() {
+	done := router.InstrumentRequest(k.name)
+	return func() { done(*err) }
 }
 
 // clientsForApp returns the clients of the cluster of the app's pool and the

@@ -116,7 +116,8 @@ func getBackendTargets(prefixes []router.BackendPrefix, allBackends bool) (map[s
 	return allTargets, nil
 }
 
-func (s *ingressRouter) hashedResourceName(name string, limit int) string {
+func (s *ingressRouter) hashedResourceName(name string) string {
+	const limit = 253
 	if s.instance != "" {
 		name += "-" + s.instance
 	}
