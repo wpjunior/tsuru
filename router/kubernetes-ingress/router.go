@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	tsuruConfig "github.com/tsuru/config"
 	kubeProv "github.com/tsuru/tsuru/provision/kubernetes"
 	"github.com/tsuru/tsuru/router"
 	"github.com/tsuru/tsuru/servicemanager"
@@ -48,30 +49,41 @@ func init() {
 
 func createRouter(routerName string, config router.ConfigGetter) (router.Router, error) {
 	r := &ingressRouter{name: routerName, timeout: defaultTimeout, DomainSuffix: "local"}
-	var err error
 	mode := modeIngress
-	if v, _ := config.GetString("mode"); v != "" {
-		mode = v
+	var timeout string
+	stringKeys := map[string]*string{
+		"mode":                       &mode,
+		"instance":                   &r.instance,
+		"ingress-domain":             &r.DomainSuffix,
+		"ingress-class":              &r.IngressClass,
+		"ingress-annotations-prefix": &r.AnnotationsPrefix,
+		"ingress-address-scheme":     &r.AddressScheme,
+		"k8s-timeout":                &timeout,
+	}
+	for key, dst := range stringKeys {
+		if err := readKey(config.GetString, key, dst); err != nil {
+			return nil, err
+		}
+	}
+	if err := readKey(config.GetBool, "use-ingress-class-name", &r.UseIngressClassName); err != nil {
+		return nil, err
+	}
+	if err := readKey(config.GetInt, "ingress-http-port", &r.HTTPPort); err != nil {
+		return nil, err
+	}
+	if mode == "" {
+		mode = modeIngress
 	}
 	if mode != modeIngress && mode != modeIngressNginx {
 		return nil, errors.Errorf("invalid mode %q, use %q or %q", mode, modeIngress, modeIngressNginx)
 	}
-	r.instance, _ = config.GetString("instance")
-	// An empty ingress-domain is valid: the app's domain-suffix opt then decides the host.
-	if v, err := config.GetString("ingress-domain"); err == nil {
-		r.DomainSuffix = v
-	}
-	r.IngressClass, _ = config.GetString("ingress-class")
-	r.UseIngressClassName, _ = config.GetBool("use-ingress-class-name")
-	r.AnnotationsPrefix, _ = config.GetString("ingress-annotations-prefix")
-	r.HTTPPort, _ = config.GetInt("ingress-http-port")
-	r.AddressScheme, _ = config.GetString("ingress-address-scheme")
 	if mode == modeIngressNginx {
 		r.IngressClass = "nginx"
 		r.AnnotationsPrefix = "nginx.ingress.kubernetes.io"
 	}
-	if v, _ := config.GetString("k8s-timeout"); v != "" {
-		if r.timeout, err = time.ParseDuration(v); err != nil {
+	var err error
+	if timeout != "" {
+		if r.timeout, err = time.ParseDuration(timeout); err != nil {
 			return nil, errors.Wrap(err, "invalid k8s-timeout")
 		}
 	}
@@ -98,6 +110,22 @@ func createRouter(routerName string, config router.ConfigGetter) (router.Router,
 		return &struct{ router.Router }{r}, nil
 	}
 	return r, nil
+}
+
+// readKey sets dst from the configuration key. A missing key keeps dst as it
+// is, and a value of the wrong type is an error, so a typo such as a number
+// in "instance" does not rename every object.
+func readKey[T any](get func(string) (T, error), key string, dst *T) error {
+	v, err := get(key)
+	if err != nil {
+		var notFound tsuruConfig.ErrKeyNotFound
+		if errors.As(err, &notFound) {
+			return nil
+		}
+		return errors.Wrapf(err, "invalid %s", key)
+	}
+	*dst = v
+	return nil
 }
 
 func mapFromConfig(config router.ConfigGetter, key string) (map[string]string, error) {
