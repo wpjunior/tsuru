@@ -46,3 +46,9 @@ Do these steps for each router:
 If the `api` router had `multi-cluster: true`, kubernetes-router ignored most of its flags for that router. It created the objects with an empty domain, so the app's `domain-suffix` opt decided the host. It also used no `-ingress-http-port`, no `-opts-to-ingress-annotations`, no `-k8s-labels`, and no `-k8s-annotations`. In `ingress` mode, it used no `-ingress-annotations-prefix`. The mode came from the path of `api-url`: `/api/ingress` is `ingress`, and `/api/nginx-ingress` is `ingress-nginx`.
 
 So for such a router, set only these keys: `mode`, `instance`, `ingress-class`, `use-ingress-class-name`, `ingress-address-scheme`, and `default-opts`. Also set `ingress-domain` to empty. If you copy the other flags, the hosts, labels, and annotations of every Ingress change.
+
+These rules apply only to a pool whose cluster sent its kubeconfig (`propagate-kubeconfig` is `true`) or at least one address. If the cluster sent neither, kubernetes-router used its local configuration with all its flags, as a router without `multi-cluster` does. A `kubernetes-ingress` router has one configuration for all its pools, so it cannot keep both behaviors. Before you migrate, look at the clusters of the router's pools with `tsuru cluster list`:
+
+- If all the clusters sent a kubeconfig or an address, use the keys above.
+- If none of them did, migrate the router as a router without `multi-cluster`, with all its flags.
+- If the router has both kinds, set `ingress-domain` to empty, and set `domain-suffix` in `default-opts` to the old `-ingress-domain` value. The hosts of the local pools then stay the same. On the other pools, an app that sets its own `domain-suffix` opt keeps its host, but an app without that opt gets the old `-ingress-domain` as its domain. The local pools lose the port, labels, annotations, and opts-to-annotations of the old flags, because this router cannot set them for some pools only.
