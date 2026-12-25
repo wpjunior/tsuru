@@ -12,8 +12,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"reflect"
-	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -22,7 +20,6 @@ import (
 	"github.com/tsuru/tsuru/router"
 	"github.com/tsuru/tsuru/servicemanager"
 	appTypes "github.com/tsuru/tsuru/types/app"
-	provTypes "github.com/tsuru/tsuru/types/provision"
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/restmapper"
@@ -175,64 +172,33 @@ func addDefaultOpts(app *appTypes.App, opts map[string]any) map[string]any {
 	return mergedOpts
 }
 
-type cachedClients struct {
-	cluster provTypes.Cluster
-	timeout time.Duration
-	clients *clusterClients
-	prov    *kubeProv.ClusterClient
-}
-
-var (
-	clientsMu    sync.Mutex
-	clientsCache = map[string]cachedClients{}
-)
-
 // clientsForApp returns the clients of the cluster of the app's pool and the
-// app namespace. Tests replace it.
+// app namespace. It builds new clients on each call, as the provisioner does,
+// so a new address of the cluster and a new issuer CRD are found. Tests
+// replace it.
 var clientsForApp = func(ctx context.Context, app *appTypes.App, timeout time.Duration) (*clusterClients, string, error) {
 	cluster, err := servicemanager.Cluster.FindByPool(ctx, provisionerName, app.Pool)
 	if err != nil {
 		return nil, "", err
 	}
-	cached, err := cachedClientsFor(cluster, timeout)
-	if err != nil {
-		return nil, "", err
-	}
-	namespace, err := cached.prov.AppNamespace(ctx, app)
-	if err != nil {
-		return nil, "", err
-	}
-	return cached.clients, namespace, nil
-}
-
-func cachedClientsFor(cluster *provTypes.Cluster, timeout time.Duration) (cachedClients, error) {
-	clientsMu.Lock()
-	defer clientsMu.Unlock()
-	cached, ok := clientsCache[cluster.Name]
-	if ok && cached.timeout == timeout && reflect.DeepEqual(cached.cluster, *cluster) {
-		return cached, nil
-	}
 	prov, err := kubeProv.NewClusterClient(cluster)
 	if err != nil {
-		return cachedClients{}, err
+		return nil, "", err
 	}
 	if err = prov.SetTimeout(timeout); err != nil {
-		return cachedClients{}, err
+		return nil, "", err
 	}
 	dynamicClient, err := dynamic.NewForConfig(prov.RestConfig())
 	if err != nil {
-		return cachedClients{}, err
+		return nil, "", err
 	}
-	cached = cachedClients{
-		cluster: *cluster,
-		timeout: timeout,
-		prov:    prov,
-		clients: &clusterClients{
-			Client:        prov,
-			DynamicClient: dynamicClient,
-			RESTMapper:    restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(prov.Discovery())),
-		},
+	namespace, err := prov.AppNamespace(ctx, app)
+	if err != nil {
+		return nil, "", err
 	}
-	clientsCache[cluster.Name] = cached
-	return cached, nil
+	return &clusterClients{
+		Client:        prov,
+		DynamicClient: dynamicClient,
+		RESTMapper:    restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(prov.Discovery())),
+	}, namespace, nil
 }

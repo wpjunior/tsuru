@@ -489,11 +489,13 @@ func (k *ingressRouter) RemoveBackend(ctx context.Context, app *appTypes.App) er
 // Addresses gets the address of the loadbalancer associated with
 // the app Ingress resource
 func (k *ingressRouter) Addresses(ctx context.Context, app *appTypes.App) ([]string, error) {
+	// A missing app custom resource fails forApp, and it means no Ingress yet,
+	// as it did in kubernetes-router.
 	c, err := k.forApp(ctx, app)
-	if err != nil {
-		return nil, err
+	var ingress *networkingV1.Ingress
+	if err == nil {
+		ingress, err = k.get(ctx, c, app.Name)
 	}
-	ingress, err := k.get(ctx, c, app.Name)
 	if err != nil {
 		if k8sErrors.IsNotFound(err) {
 			return []string{""}, nil
@@ -523,11 +525,13 @@ func (k *ingressRouter) Addresses(ctx context.Context, app *appTypes.App) ([]str
 	return hosts, nil
 }
 func (k *ingressRouter) GetBackendStatus(ctx context.Context, app *appTypes.App) (router.RouterBackendStatus, error) {
+	// A missing app custom resource fails forApp, and it means no Ingress yet,
+	// as it did in kubernetes-router.
 	c, err := k.forApp(ctx, app)
-	if err != nil {
-		return router.RouterBackendStatus{}, err
+	var ingress *networkingV1.Ingress
+	if err == nil {
+		ingress, err = k.get(ctx, c, app.Name)
 	}
-	ingress, err := k.get(ctx, c, app.Name)
 	if err != nil {
 		if k8sErrors.IsNotFound(err) {
 			return router.RouterBackendStatus{Status: router.BackendStatusNotReady, Detail: "waiting for deploy"}, nil
@@ -819,17 +823,9 @@ func (s *ingressRouter) fillIngressMeta(i *networkingV1.Ingress, routerOpts Opts
 }
 
 func (s *clusterClients) validateCustomIssuer(ctx context.Context, resource CertManagerIssuerData, ns string) error {
-	gk := schema.GroupKind{Group: resource.group, Kind: resource.kind}
-	mapping, err := s.RESTMapper.RESTMapping(gk)
+	mapping, err := s.RESTMapper.RESTMapping(schema.GroupKind{Group: resource.group, Kind: resource.kind})
 	if err != nil {
-		// The issuer CRD may be newer than the cached discovery, so reload it once.
-		if r, ok := s.RESTMapper.(meta.ResettableRESTMapper); ok {
-			r.Reset()
-			mapping, err = s.RESTMapper.RESTMapping(gk)
-		}
-		if err != nil {
-			return err
-		}
+		return err
 	}
 
 	resourceClient := s.DynamicClient.Resource(mapping.Resource)
