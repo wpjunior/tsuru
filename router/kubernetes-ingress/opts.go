@@ -80,24 +80,12 @@ func parseOpts(m map[string]any, defaults []string) (o Opts, err error) {
 			o.Route = strV
 		case HTTPOnly:
 			o.HTTPOnly, err = strconv.ParseBool(strV)
-			if err != nil {
-				o.HTTPOnly = false
-			}
 		case Acme:
 			o.Acme, err = strconv.ParseBool(strV)
-			if err != nil {
-				o.Acme = false
-			}
 		case AcmeCName:
 			o.AcmeCName, err = strconv.ParseBool(strV)
-			if err != nil {
-				o.AcmeCName = false
-			}
 		case AllPrefixes:
 			o.ExposeAllServices, err = strconv.ParseBool(strV)
-			if err != nil {
-				o.ExposeAllServices = false
-			}
 		default:
 			o.AdditionalOpts[k] = strV
 		}

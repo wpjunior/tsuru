@@ -110,7 +110,7 @@ type ingressRouter struct {
 	UseIngressClassName bool
 	HTTPPort            int
 	// AddressScheme, when set, prefixes the addresses reported by
-	// GetAddresses (e.g. "https" when TLS is terminated before the ingress
+	// Addresses (e.g. "https" when TLS is terminated before the ingress
 	// controller, such as at a cloud load balancer). Ingresses with a TLS
 	// section keep reporting https regardless of this value.
 	AddressScheme         string
@@ -120,7 +120,8 @@ type ingressRouter struct {
 
 // EnsureBackend creates or updates an Ingress resource to point it to either
 // the only service or the one responsible for the process web
-func (k *ingressRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o router.EnsureBackendOpts) error {
+func (k *ingressRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o router.EnsureBackendOpts) (err error) {
+	defer k.instrument(&err)()
 	c, err := k.forApp(ctx, app)
 	if err != nil {
 		return err
@@ -471,7 +472,8 @@ func (k *ingressRouter) removeCNameBackend(ctx context.Context, c *appCluster, c
 }
 
 // RemoveBackend removes the Ingress resource associated with the app
-func (k *ingressRouter) RemoveBackend(ctx context.Context, app *appTypes.App) error {
+func (k *ingressRouter) RemoveBackend(ctx context.Context, app *appTypes.App) (err error) {
+	defer k.instrument(&err)()
 	c, err := k.forApp(ctx, app)
 	if err != nil {
 		return err
@@ -488,7 +490,8 @@ func (k *ingressRouter) RemoveBackend(ctx context.Context, app *appTypes.App) er
 
 // Addresses gets the address of the loadbalancer associated with
 // the app Ingress resource
-func (k *ingressRouter) Addresses(ctx context.Context, app *appTypes.App) ([]string, error) {
+func (k *ingressRouter) Addresses(ctx context.Context, app *appTypes.App) (_ []string, err error) {
+	defer k.instrument(&err)()
 	// A missing app custom resource fails forApp, and it means no Ingress yet,
 	// as it did in kubernetes-router.
 	c, err := k.forApp(ctx, app)
@@ -524,7 +527,8 @@ func (k *ingressRouter) Addresses(ctx context.Context, app *appTypes.App) ([]str
 	}
 	return hosts, nil
 }
-func (k *ingressRouter) GetBackendStatus(ctx context.Context, app *appTypes.App) (router.RouterBackendStatus, error) {
+func (k *ingressRouter) GetBackendStatus(ctx context.Context, app *appTypes.App) (_ router.RouterBackendStatus, err error) {
+	defer k.instrument(&err)()
 	// A missing app custom resource fails forApp, and it means no Ingress yet,
 	// as it did in kubernetes-router.
 	c, err := k.forApp(ctx, app)
@@ -560,15 +564,15 @@ func (k *ingressRouter) get(ctx context.Context, c *appCluster, appName string) 
 }
 
 func (s *ingressRouter) ingressName(appName string) string {
-	return s.hashedResourceName("kubernetes-router-"+appName+"-ingress", 253)
+	return s.hashedResourceName("kubernetes-router-" + appName + "-ingress")
 }
 
 func (s *ingressRouter) ingressCName(cname string) string {
-	return s.hashedResourceName("kubernetes-router-cname-"+cname, 253)
+	return s.hashedResourceName("kubernetes-router-cname-" + cname)
 }
 
 func (s *ingressRouter) secretName(appName, certName string) string {
-	return s.hashedResourceName("kr-"+appName+"-"+certName, 253)
+	return s.hashedResourceName("kr-" + appName + "-" + certName)
 }
 
 func (s *ingressRouter) annotationWithPrefix(suffix string) string {
@@ -579,7 +583,8 @@ func (s *ingressRouter) annotationWithPrefix(suffix string) string {
 }
 
 // AddCertificate adds certificates to app ingress
-func (k *ingressRouter) AddCertificate(ctx context.Context, app *appTypes.App, certCname, certificate, key string) error {
+func (k *ingressRouter) AddCertificate(ctx context.Context, app *appTypes.App, certCname, certificate, key string) (err error) {
+	defer k.instrument(&err)()
 	c, err := k.forApp(ctx, app)
 	if err != nil {
 		return err
@@ -687,7 +692,8 @@ func (k *ingressRouter) targetIngressForCertificate(ctx context.Context, c *appC
 }
 
 // GetCertificate get certificates from app ingress
-func (k *ingressRouter) GetCertificate(ctx context.Context, app *appTypes.App, certCname string) (string, error) {
+func (k *ingressRouter) GetCertificate(ctx context.Context, app *appTypes.App, certCname string) (_ string, err error) {
+	defer k.instrument(&err)()
 	c, err := k.forApp(ctx, app)
 	if err != nil {
 		return "", err
@@ -710,7 +716,8 @@ func (k *ingressRouter) GetCertificate(ctx context.Context, app *appTypes.App, c
 }
 
 // RemoveCertificate delete certificates from app ingress
-func (k *ingressRouter) RemoveCertificate(ctx context.Context, app *appTypes.App, certCname string) error {
+func (k *ingressRouter) RemoveCertificate(ctx context.Context, app *appTypes.App, certCname string) (err error) {
+	defer k.instrument(&err)()
 	c, err := k.forApp(ctx, app)
 	if err != nil {
 		return err
