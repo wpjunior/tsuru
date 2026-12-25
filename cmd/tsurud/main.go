@@ -13,6 +13,7 @@ import (
 	_ "github.com/tsuru/tsuru/builder/kubernetes"
 	"github.com/tsuru/tsuru/cmd"
 	_ "github.com/tsuru/tsuru/provision/kubernetes"
+	_ "github.com/tsuru/tsuru/router/kubernetes-ingress"
 	_ "github.com/tsuru/tsuru/storage/mongodb"
 	_ "go.uber.org/automaxprocs"
 )
