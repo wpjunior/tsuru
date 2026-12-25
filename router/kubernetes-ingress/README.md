@@ -27,28 +27,52 @@ Create a router with `tsuru router-add`, the type `kubernetes-ingress`, and the 
 
 These kubernetes-router flags have no key: `-listen-addr`, `-cert-file`, `-key-file`, `-clusters-file`, and `-k8s-namespace`. tsurud finds the cluster from the app's pool and the namespace from the app.
 
+A value of the wrong type is an error, for example a number in `instance` or the string `"true"` in `use-ingress-class-name`. `tsuru router-update` does not check the values, so a wrong value makes every call to the router fail until you correct it.
+
+## Permissions
+
+tsurud uses the credentials of each cluster, as the provisioner does. Before, kubernetes-router used its own credentials. So the cluster credentials in tsuru must allow these actions in the app namespaces:
+
+| Resource | Actions |
+|---|---|
+| `ingresses` (`networking.k8s.io`) | get, create, update, delete |
+| `secrets` | get, create, update, delete |
+| `services` | get |
+| `events` | list |
+| `certificates` (`cert-manager.io`) | delete |
+| `issuers` (`cert-manager.io`) | get |
+| `clusterissuers` (`cert-manager.io`), cluster-wide | get |
+| external issuers, such as `<name>.<kind>.<group>` | get |
+
+The router also reads the API discovery of the cluster to find external issuers. The credentials that the provisioner uses usually have these permissions already, but make sure that they do before you migrate.
+
 ## Migrate from kubernetes-router
 
-Set `instance` to the value that kubernetes-router got in the `X-Router-Instance` header. If the value is different, every object name changes, and every Ingress is created again. If the old router did not send the header, leave `instance` empty.
+Set `instance` to the value that kubernetes-router got in the `X-Router-Instance` header. If the value is different, every object name changes, and the router creates a new Ingress for each app. The old Ingress objects are not deleted, because the router does not know their names, so two Ingress objects then have the same host. If the old router did not send the header, leave `instance` empty.
 
 Do these steps for each router:
 
 1. Make sure that the router's kubernetes-router uses `ingress` or `ingress-nginx` mode.
 2. Write down the values of its flags, and the `X-Router-Instance` and `X-Router-Opt` values in the router's `headers` configuration.
-3. Stop that kubernetes-router, or remove this router from it. If both run, two writers change the same Ingress objects.
+3. Make sure that the cluster credentials in tsuru have the permissions in [Permissions](#permissions).
 4. Run `tsuru router-update <name>` with the type `kubernetes-ingress` and the keys from the table above.
 5. In the same update, send `api-url`, `headers`, `multi-cluster`, and `debug` as null. `tsuru router-update` merges the configuration and does not replace it, so old keys stay unless you clear them.
 6. For a router defined in `tsuru.conf`, edit `routers:<name>` there instead.
 7. Run `tsuru app-router-list` on a few apps, and make sure that the addresses and the status did not change.
+8. Stop that kubernetes-router, or remove this router from it. kubernetes-router changes Ingress objects only when tsuru calls it, so it writes nothing after step 4. Do not stop it before step 4, because every router call fails until the update.
+
+If the `-controller-modes` of kubernetes-router had `ingress-nginx` before `ingress`, for example `ingress-nginx,ingress`, its `ingress` mode also used the class `nginx` and the prefix `nginx.ingress.kubernetes.io`, whatever `-ingress-class` and `-ingress-annotations-prefix` were. So for a router in `ingress` mode on such a kubernetes-router, set `ingress-class` to `nginx` and `ingress-annotations-prefix` to `nginx.ingress.kubernetes.io`. If `ingress` came first, copy the flags as they are.
 
 ### Routers with `multi-cluster`
 
 If the `api` router had `multi-cluster: true`, kubernetes-router ignored most of its flags for that router. It created the objects with an empty domain, so the app's `domain-suffix` opt decided the host. It also used no `-ingress-http-port`, no `-opts-to-ingress-annotations`, no `-k8s-labels`, and no `-k8s-annotations`. In `ingress` mode, it used no `-ingress-annotations-prefix`. The mode came from the path of `api-url`: `/api/ingress` is `ingress`, and `/api/nginx-ingress` is `ingress-nginx`.
 
-So for such a router, set only these keys: `mode`, `instance`, `ingress-class`, `use-ingress-class-name`, `ingress-address-scheme`, and `default-opts`. Also set `ingress-domain` to empty. If you copy the other flags, the hosts, labels, and annotations of every Ingress change.
+So for such a router, set only these keys: `mode`, `instance`, `ingress-class`, `use-ingress-class-name`, `ingress-address-scheme`, `k8s-timeout`, and `default-opts`. Also set `ingress-domain` to empty. If you copy the other flags, the hosts, labels, and annotations of every Ingress change.
 
 These rules apply only to a pool whose cluster sent its kubeconfig (`propagate-kubeconfig` is `true`) or at least one address. If the cluster sent neither, kubernetes-router used its local configuration with all its flags, as a router without `multi-cluster` does. A `kubernetes-ingress` router has one configuration for all its pools, so it cannot keep both behaviors. Before you migrate, look at the clusters of the router's pools with `tsuru cluster list`:
 
 - If all the clusters sent a kubeconfig or an address, use the keys above.
 - If none of them did, migrate the router as a router without `multi-cluster`, with all its flags.
 - If the router has both kinds, set `ingress-domain` to empty, and set `domain-suffix` in `default-opts` to the old `-ingress-domain` value. The hosts of the local pools then stay the same. On the other pools, an app that sets its own `domain-suffix` opt keeps its host, but an app without that opt gets the old `-ingress-domain` as its domain. The local pools lose the port, labels, annotations, and opts-to-annotations of the old flags, because this router cannot set them for some pools only.
+
+TLS support can also change. tsuru asked the `api` router for TLS support without the cluster headers, so kubernetes-router answered from its local configuration. For a router on `/api/nginx-ingress`, the local configuration has no mode with that name, so tsuru treated the router as having no TLS, and `tsuru certificate set` failed for its apps. For a router on `/api/ingress`, the answer depended on whether the local `-controller-modes` had `ingress`. A `kubernetes-ingress` router supports TLS unless `default-opts` sets `http-only` to `true`. So after the switch, certificate commands can work on apps where they failed before.
