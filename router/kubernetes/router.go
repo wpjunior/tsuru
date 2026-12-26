@@ -2,16 +2,19 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package kubernetes is a router that manages Ingress objects in the
-// cluster of the app's pool. It replaces kubernetes-router in ingress and
-// ingress-nginx mode, and it creates the same objects, so an existing "api"
-// router can switch to this type in place.
+// Package kubernetes has the routers that write Kubernetes objects in the
+// cluster of the app's pool. The kubernetes-ingress type manages Ingress
+// objects, and the kubernetes-loadbalancer type manages Services of type
+// LoadBalancer. They replace kubernetes-router and create the same objects,
+// so an existing "api" router can switch to one of these types in place.
 package kubernetes
 
 import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/pkg/errors"
@@ -27,6 +30,7 @@ import (
 
 const (
 	routerType      = "kubernetes-ingress"
+	lbRouterType    = "kubernetes-loadbalancer"
 	provisionerName = "kubernetes"
 
 	modeIngress      = "ingress"
@@ -42,30 +46,80 @@ var (
 
 func init() {
 	router.Register(routerType, createIngressRouter)
+	router.Register(lbRouterType, createLBRouter)
+}
+
+// baseRouter holds what the router types of this package share.
+type baseRouter struct {
+	name    string
+	timeout time.Duration
+	// instance is part of every object name, as the X-Router-Instance header
+	// was in kubernetes-router.
+	instance string
+	// defaultOpts are "key=value" opts, as the X-Router-Opt headers were in
+	// kubernetes-router.
+	defaultOpts []string
+	Labels      map[string]string
+	Annotations map[string]string
+}
+
+// newBaseRouter reads the configuration keys that all the router types have.
+func newBaseRouter(routerName string, config router.ConfigGetter) (baseRouter, error) {
+	b := baseRouter{name: routerName, timeout: defaultTimeout}
+	var timeout string
+	if err := readKey(config.GetString, "instance", &b.instance); err != nil {
+		return b, err
+	}
+	if err := readKey(config.GetString, "k8s-timeout", &timeout); err != nil {
+		return b, err
+	}
+	var err error
+	if timeout != "" {
+		if b.timeout, err = time.ParseDuration(timeout); err != nil {
+			return b, errors.Wrap(err, "invalid k8s-timeout")
+		}
+	}
+	if b.Labels, err = mapFromConfig(config, "k8s-labels"); err != nil {
+		return b, err
+	}
+	if b.Annotations, err = mapFromConfig(config, "k8s-annotations"); err != nil {
+		return b, err
+	}
+	defaultOpts, err := mapFromConfig(config, "default-opts")
+	if err != nil {
+		return b, err
+	}
+	for k, v := range defaultOpts {
+		b.defaultOpts = append(b.defaultOpts, k+"="+v)
+	}
+	// The load balancer stores these opts in an annotation, so the order must not change between calls.
+	sort.Strings(b.defaultOpts)
+	return b, nil
 }
 
 func createIngressRouter(routerName string, config router.ConfigGetter) (router.Router, error) {
-	r := &ingressRouter{name: routerName, timeout: defaultTimeout, DomainSuffix: "local"}
+	base, err := newBaseRouter(routerName, config)
+	if err != nil {
+		return nil, err
+	}
+	r := &ingressRouter{baseRouter: base, DomainSuffix: "local"}
 	mode := modeIngress
-	var timeout string
 	stringKeys := map[string]*string{
 		"mode":                       &mode,
-		"instance":                   &r.instance,
 		"ingress-domain":             &r.DomainSuffix,
 		"ingress-class":              &r.IngressClass,
 		"ingress-annotations-prefix": &r.AnnotationsPrefix,
 		"ingress-address-scheme":     &r.AddressScheme,
-		"k8s-timeout":                &timeout,
 	}
 	for key, dst := range stringKeys {
-		if err := readKey(config.GetString, key, dst); err != nil {
+		if err = readKey(config.GetString, key, dst); err != nil {
 			return nil, err
 		}
 	}
-	if err := readKey(config.GetBool, "use-ingress-class-name", &r.UseIngressClassName); err != nil {
+	if err = readKey(config.GetBool, "use-ingress-class-name", &r.UseIngressClassName); err != nil {
 		return nil, err
 	}
-	if err := readKey(config.GetInt, "ingress-http-port", &r.HTTPPort); err != nil {
+	if err = readKey(config.GetInt, "ingress-http-port", &r.HTTPPort); err != nil {
 		return nil, err
 	}
 	if mode == "" {
@@ -78,32 +132,14 @@ func createIngressRouter(routerName string, config router.ConfigGetter) (router.
 		r.IngressClass = "nginx"
 		r.AnnotationsPrefix = "nginx.ingress.kubernetes.io"
 	}
-	var err error
-	if timeout != "" {
-		if r.timeout, err = time.ParseDuration(timeout); err != nil {
-			return nil, errors.Wrap(err, "invalid k8s-timeout")
-		}
-	}
-	mapKeys := map[string]*map[string]string{
-		"opts-to-ingress-annotations":     &r.OptsAsAnnotations,
-		"opts-to-ingress-annotations-doc": &r.OptsAsAnnotationsDocs,
-		"k8s-labels":                      &r.Labels,
-		"k8s-annotations":                 &r.Annotations,
-	}
-	for key, dst := range mapKeys {
-		if *dst, err = mapFromConfig(config, key); err != nil {
-			return nil, err
-		}
-	}
-	defaultOpts, err := mapFromConfig(config, "default-opts")
-	if err != nil {
+	if r.OptsAsAnnotations, err = mapFromConfig(config, "opts-to-ingress-annotations"); err != nil {
 		return nil, err
 	}
-	for k, v := range defaultOpts {
-		r.defaultOpts = append(r.defaultOpts, k+"="+v)
+	if r.OptsAsAnnotationsDocs, err = mapFromConfig(config, "opts-to-ingress-annotations-doc"); err != nil {
+		return nil, err
 	}
 	// kubernetes-router reported no TLS support when the http-only opt came by header.
-	if defaultOpts[HTTPOnly] == "true" {
+	if slices.Contains(r.defaultOpts, HTTPOnly+"=true") {
 		return &struct{ router.Router }{r}, nil
 	}
 	return r, nil
@@ -127,22 +163,53 @@ func readKey[T any](get func(string) (T, error), key string, dst *T) error {
 
 func mapFromConfig(config router.ConfigGetter, key string) (map[string]string, error) {
 	raw, _ := config.Get(key)
+	return stringMap(key, raw)
+}
+
+func stringMap(key string, raw any) (map[string]string, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	result := map[string]string{}
-	switch m := raw.(type) {
-	case map[any]any:
-		for k, v := range m {
-			result[fmt.Sprint(k)] = fmt.Sprint(v)
-		}
-	default:
+	m, ok := raw.(map[any]any)
+	if !ok {
 		return nil, errors.Errorf("invalid %s configuration, expected a map, got %v", key, raw)
+	}
+	result := map[string]string{}
+	for k, v := range m {
+		result[fmt.Sprint(k)] = fmt.Sprint(v)
 	}
 	return result, nil
 }
 
-func (k *ingressRouter) GetName() string { return k.name }
+func createLBRouter(routerName string, config router.ConfigGetter) (router.Router, error) {
+	base, err := newBaseRouter(routerName, config)
+	if err != nil {
+		return nil, err
+	}
+	r := &lbRouter{baseRouter: base}
+	if r.OptsAsLabels, err = mapFromConfig(config, "opts-to-label"); err != nil {
+		return nil, err
+	}
+	if r.OptsAsLabelsDocs, err = mapFromConfig(config, "opts-to-label-doc"); err != nil {
+		return nil, err
+	}
+	if raw, _ := config.Get("pool-labels"); raw != nil {
+		pools, ok := raw.(map[any]any)
+		if !ok {
+			return nil, errors.Errorf("invalid pool-labels configuration, expected a map, got %v", raw)
+		}
+		r.PoolLabels = map[string]map[string]string{}
+		for pool, labels := range pools {
+			key := fmt.Sprint(pool)
+			if r.PoolLabels[key], err = stringMap("pool-labels:"+key, labels); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return r, nil
+}
+
+func (k *baseRouter) GetName() string { return k.name }
 
 func (k *ingressRouter) GetType() string { return routerType }
 
@@ -153,7 +220,7 @@ type appCluster struct {
 	namespace string
 }
 
-func (k *ingressRouter) forApp(ctx context.Context, app *appTypes.App) (*appCluster, error) {
+func (k *baseRouter) forApp(ctx context.Context, app *appTypes.App) (*appCluster, error) {
 	clients, namespace, err := clientsForApp(ctx, app, k.timeout)
 	if err != nil {
 		return nil, err
@@ -161,21 +228,22 @@ func (k *ingressRouter) forApp(ctx context.Context, app *appTypes.App) (*appClus
 	return &appCluster{clusterClients: clients, namespace: namespace}, nil
 }
 
-// addDefaultOpts adds the tsuru.io/app-teamowner opt, as router/api did. The
-// app-pool and app-teams opts that router/api also added never reached the
-// Ingress, so they are not added here.
+// addDefaultOpts adds the tsuru.io/app-pool and tsuru.io/app-teamowner opts,
+// as router/api did. The app-teams opt that router/api also added was not a
+// string, so kubernetes-router ignored it, and it is not added here.
 func addDefaultOpts(app *appTypes.App, opts map[string]any) map[string]any {
 	mergedOpts := maps.Clone(opts)
 	if mergedOpts == nil {
 		mergedOpts = map[string]any{}
 	}
+	mergedOpts["tsuru.io/app-pool"] = app.Pool
 	mergedOpts["tsuru.io/app-teamowner"] = app.TeamOwner
 	return mergedOpts
 }
 
 // instrument records a call in the router metrics, as router/api did for
 // each request to kubernetes-router. Use it as defer k.instrument(&err)().
-func (k *ingressRouter) instrument(err *error) func() {
+func (k *baseRouter) instrument(err *error) func() {
 	done := router.InstrumentRequest(k.name)
 	return func() { done(*err) }
 }

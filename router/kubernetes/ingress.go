@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/pkg/errors"
 	"github.com/tsuru/tsuru/log"
@@ -90,16 +89,7 @@ const (
 // ingressRouter is the kubernetes-ingress router. It manages the Ingress
 // objects of an app in the cluster of the app's pool.
 type ingressRouter struct {
-	name    string
-	timeout time.Duration
-	// instance is part of every object name, as the X-Router-Instance header
-	// was in kubernetes-router.
-	instance string
-	// defaultOpts are "key=value" opts, as the X-Router-Opt headers were in
-	// kubernetes-router.
-	defaultOpts []string
-	Labels      map[string]string
-	Annotations map[string]string
+	baseRouter
 
 	DomainSuffix string
 

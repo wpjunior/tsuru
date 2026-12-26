@@ -391,3 +391,103 @@ func TestParseOptsDefaultWithoutValue(t *testing.T) {
 	assert.Equal(t, map[string]string{"flag": ""}, o.AdditionalOpts)
 	assert.Equal(t, "/api", o.Route)
 }
+
+func TestCreateLBRouterConfig(t *testing.T) {
+	r, err := createLBRouter("r1", router.ConfigGetterFromData(map[string]any{
+		"instance":          "inst",
+		"k8s-timeout":       "3s",
+		"k8s-labels":        map[string]any{"l1": "v1"},
+		"k8s-annotations":   map[string]any{"a1": "v1"},
+		"opts-to-label":     map[string]any{"my-opt": "my-label"},
+		"opts-to-label-doc": map[string]any{"my-opt": "My option."},
+		"pool-labels":       map[string]any{"pool1": map[string]any{"env": "dev"}},
+		"default-opts":      map[string]any{"exposed-port": "8080", "expose-all-ports": "true"},
+	}))
+	require.NoError(t, err)
+	lb := r.(*lbRouter)
+	assert.Equal(t, "r1", lb.GetName())
+	assert.Equal(t, "kubernetes-loadbalancer", lb.GetType())
+	assert.Equal(t, "inst", lb.instance)
+	assert.Equal(t, 3*time.Second, lb.timeout)
+	assert.Equal(t, map[string]string{"l1": "v1"}, lb.Labels)
+	assert.Equal(t, map[string]string{"a1": "v1"}, lb.Annotations)
+	assert.Equal(t, map[string]string{"my-opt": "my-label"}, lb.OptsAsLabels)
+	assert.Equal(t, map[string]map[string]string{"pool1": {"env": "dev"}}, lb.PoolLabels)
+	assert.Equal(t, []string{"expose-all-ports=true", "exposed-port=8080"}, lb.defaultOpts)
+	_, ok := r.(router.TLSRouter)
+	assert.False(t, ok)
+
+	info, err := r.GetInfo(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"exposed-port":     "Port to be exposed by the Load Balancer. Defaults to 80.",
+		"expose-all-ports": "Expose all ports used by application in the Load Balancer. Defaults to false.",
+		"my-opt":           "My option.",
+	}, info)
+}
+
+func TestCreateLBRouterInvalidConfig(t *testing.T) {
+	_, err := createLBRouter("r1", router.ConfigGetterFromData(map[string]any{"pool-labels": "a=b"}))
+	assert.ErrorContains(t, err, "invalid pool-labels configuration")
+	_, err = createLBRouter("r1", router.ConfigGetterFromData(map[string]any{"pool-labels": map[string]any{"pool1": "a=b"}}))
+	assert.ErrorContains(t, err, "invalid pool-labels:pool1 configuration")
+	_, err = createLBRouter("r1", router.ConfigGetterFromData(map[string]any{"opts-to-label": "a=b"}))
+	assert.ErrorContains(t, err, "invalid opts-to-label configuration")
+}
+
+func TestLBRouterEnsureBackendWithInstanceAndDefaultOpts(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	require.NoError(t, createAppWebService(client, "default", "test"))
+	withClients(&clusterClients{Client: client})
+
+	r, err := createLBRouter("r1", router.ConfigGetterFromData(map[string]any{
+		"instance":      "inst",
+		"opts-to-label": map[string]any{"my-opt": "my-label"},
+		"pool-labels":   map[string]any{"pool1": map[string]any{"env": "dev"}, "pool2": map[string]any{"env": "prod"}},
+		"default-opts":  map[string]any{"exposed-port": "8080", "my-opt": "default"},
+	}))
+	require.NoError(t, err)
+	app := &appTypes.App{Name: "test", Pool: "pool1", TeamOwner: "team1", Teams: []string{"team1"}}
+	err = r.EnsureBackend(ctx, app, router.EnsureBackendOpts{
+		Team:     "team1",
+		Opts:     map[string]any{"my-opt": "v"},
+		Prefixes: []router.BackendPrefix{{Target: map[string]string{"service": "test-web", "namespace": "default"}}},
+	})
+	require.NoError(t, err)
+
+	svc, err := client.CoreV1().Services("default").Get(ctx, "test-router-lb-inst", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"tsuru.io/app-name":                      "test",
+		"tsuru.io/app-team":                      "team1",
+		"tsuru.io/app-pool":                      "pool1",
+		"tsuru.io/router-lb":                     "true",
+		"tsuru.io/external-controller":           "true",
+		"router.tsuru.io/base-service-name":      "test-web",
+		"router.tsuru.io/base-service-namespace": "default",
+		"env":                                    "dev",
+		// An opt that the app sets wins over the default.
+		"my-label": "v",
+	}, svc.Labels)
+	assert.Equal(t, map[string]string{
+		// router/api sent the pool and the team owner as opts.
+		"tsuru.io/app-teamowner": "team1",
+		"router.tsuru.io/opts":   `{"Pool":"pool1","ExposedPort":"8080","AdditionalOpts":{"my-opt":"v","tsuru.io/app-teamowner":"team1"},"HeaderOpts":["exposed-port=8080","my-opt=default"]}`,
+	}, svc.Annotations)
+	assert.Equal(t, int32(8080), svc.Spec.Ports[0].Port)
+
+	status, err := r.GetBackendStatus(ctx, app)
+	require.NoError(t, err)
+	assert.Equal(t, router.BackendStatusNotReady, status.Status)
+
+	svc.Status.LoadBalancer.Ingress = []v1.LoadBalancerIngress{{IP: "10.0.0.1"}}
+	_, err = client.CoreV1().Services("default").UpdateStatus(ctx, svc, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	addrs, err := r.Addresses(ctx, app)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"10.0.0.1:8080"}, addrs)
+
+	require.NoError(t, r.RemoveBackend(ctx, app))
+	_, err = client.CoreV1().Services("default").Get(ctx, "test-router-lb-inst", metav1.GetOptions{})
+	assert.Error(t, err)
+}

@@ -5,6 +5,7 @@
 package kubernetes
 
 import (
+	"encoding/json"
 	"maps"
 	"strconv"
 	"strings"
@@ -23,19 +24,41 @@ const (
 	HTTPOnly     = "http-only"
 	AcmeCName    = "tls-acme-cname"
 	AllPrefixes  = "all-prefixes"
+
+	ExposedPort           = "exposed-port"
+	ExternalTrafficPolicy = "external-traffic-policy"
+
+	// optsAnnotation is the name of the annotation used to store opts.
+	optsAnnotation = "router.tsuru.io/opts"
 )
 
-// Opts used when creating/updating routers
+// Opts used when creating/updating routers. The field order and the JSON
+// tags are the ones of kubernetes-router, because ToAnnotations stores the
+// JSON in an annotation.
 type Opts struct {
-	Domain            string
-	Route             string
-	DomainSuffix      string
-	DomainPrefix      string
-	AdditionalOpts    map[string]string
-	Acme              bool
-	HTTPOnly          bool
-	AcmeCName         bool
-	ExposeAllServices bool
+	Pool                  string            `json:",omitempty"`
+	ExposedPort           string            `json:",omitempty"`
+	Domain                string            `json:",omitempty"`
+	Route                 string            `json:",omitempty"`
+	DomainSuffix          string            `json:",omitempty"`
+	DomainPrefix          string            `json:",omitempty"`
+	ExternalTrafficPolicy string            `json:",omitempty"`
+	AdditionalOpts        map[string]string `json:",omitempty"`
+	HeaderOpts            []string          `json:",omitempty"`
+	Acme                  bool              `json:",omitempty"`
+	HTTPOnly              bool              `json:",omitempty"`
+	AcmeCName             bool              `json:",omitempty"`
+	ExposeAllServices     bool              `json:",omitempty"`
+}
+
+func (o *Opts) ToAnnotations() (map[string]string, error) {
+	data, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{
+		optsAnnotation: string(data),
+	}, nil
 }
 
 // parseOpts parses the app opts. Known string opts fill the fields, and the
@@ -60,6 +83,7 @@ func parseOpts(m map[string]any, defaults []string) (o Opts, err error) {
 		m[key] = value
 	}
 
+	o.HeaderOpts = defaults
 	o.AdditionalOpts = make(map[string]string)
 
 	for k, v := range m {
@@ -68,8 +92,12 @@ func parseOpts(m map[string]any, defaults []string) (o Opts, err error) {
 			continue
 		}
 		switch k {
-		case "tsuru.io/app-pool", "exposed-port", "external-traffic-policy":
-			// kubernetes-router knew these opts, so they never became annotations.
+		case "tsuru.io/app-pool":
+			o.Pool = strV
+		case ExposedPort:
+			o.ExposedPort = strV
+		case ExternalTrafficPolicy:
+			o.ExternalTrafficPolicy = strV
 		case Domain:
 			o.Domain = strV
 		case DomainSuffix:
