@@ -29,9 +29,9 @@ import (
 )
 
 const (
-	routerType      = "kubernetes-ingress"
-	lbRouterType    = "kubernetes-loadbalancer"
-	provisionerName = "kubernetes"
+	ingressRouterType      = "kubernetes-ingress"
+	loadBalancerRouterType = "kubernetes-loadbalancer"
+	provisionerName        = "kubernetes"
 
 	modeIngress      = "ingress"
 	modeIngressNginx = "ingress-nginx"
@@ -45,8 +45,8 @@ var (
 )
 
 func init() {
-	router.Register(routerType, createIngressRouter)
-	router.Register(lbRouterType, createLBRouter)
+	router.Register(ingressRouterType, createIngressRouter)
+	router.Register(loadBalancerRouterType, createLBRouter)
 }
 
 // baseRouter holds what the router types of this package share.
@@ -211,7 +211,7 @@ func createLBRouter(routerName string, config router.ConfigGetter) (router.Route
 
 func (k *baseRouter) GetName() string { return k.name }
 
-func (k *ingressRouter) GetType() string { return routerType }
+func (k *ingressRouter) GetType() string { return ingressRouterType }
 
 // appCluster holds the clients of the app's cluster and the app namespace.
 // forApp builds one at the start of each call.

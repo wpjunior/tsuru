@@ -48,7 +48,7 @@ type lbRouter struct {
 	PoolLabels map[string]map[string]string
 }
 
-func (s *lbRouter) GetType() string { return lbRouterType }
+func (s *lbRouter) GetType() string { return loadBalancerRouterType }
 
 // RemoveBackend removes the LoadBalancer service
 func (s *lbRouter) RemoveBackend(ctx context.Context, app *appTypes.App) (err error) {
