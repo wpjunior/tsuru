@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/pkg/errors"
@@ -92,8 +91,6 @@ func newBaseRouter(routerName string, config router.ConfigGetter) (baseRouter, e
 	for k, v := range defaultOpts {
 		b.defaultOpts = append(b.defaultOpts, k+"="+v)
 	}
-	// The load balancer stores these opts in an annotation, so the order must not change between calls.
-	sort.Strings(b.defaultOpts)
 	return b, nil
 }
 

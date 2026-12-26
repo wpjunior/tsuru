@@ -57,13 +57,11 @@ type LoadBalancerOpts struct {
 	Pool                  string
 	ExposedPort           string
 	ExternalTrafficPolicy string
-	// HeaderOpts are the default opts of the router, as the X-Router-Opt
-	// headers were in kubernetes-router. They are kept for the annotation.
-	HeaderOpts []string
 }
 
 // ToAnnotations stores the opts as JSON in an annotation. The field names
-// and their order are the ones of the kubernetes-router Opts.
+// and their order are the ones of the kubernetes-router Opts. The default
+// opts of the router are not stored, because nothing reads them.
 func (o *LoadBalancerOpts) ToAnnotations() (map[string]string, error) {
 	data, err := json.Marshal(struct {
 		Pool                  string            `json:",omitempty"`
@@ -73,8 +71,7 @@ func (o *LoadBalancerOpts) ToAnnotations() (map[string]string, error) {
 		DomainPrefix          string            `json:",omitempty"`
 		ExternalTrafficPolicy string            `json:",omitempty"`
 		AdditionalOpts        map[string]string `json:",omitempty"`
-		HeaderOpts            []string          `json:",omitempty"`
-	}{o.Pool, o.ExposedPort, o.Domain, o.DomainSuffix, o.DomainPrefix, o.ExternalTrafficPolicy, o.AdditionalOpts, o.HeaderOpts})
+	}{o.Pool, o.ExposedPort, o.Domain, o.DomainSuffix, o.DomainPrefix, o.ExternalTrafficPolicy, o.AdditionalOpts})
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +105,6 @@ func parseIngressOpts(m map[string]any, defaults []string) (o IngressOpts, err e
 }
 
 func parseLoadBalancerOpts(m map[string]any, defaults []string) (o LoadBalancerOpts, err error) {
-	o.HeaderOpts = defaults
 	o.Opts, err = parseOpts(m, defaults, func(k, v string) (bool, error) {
 		switch k {
 		case "tsuru.io/app-pool":

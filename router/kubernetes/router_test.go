@@ -413,7 +413,7 @@ func TestCreateLBRouterConfig(t *testing.T) {
 	assert.Equal(t, map[string]string{"a1": "v1"}, lb.Annotations)
 	assert.Equal(t, map[string]string{"my-opt": "my-label"}, lb.OptsAsLabels)
 	assert.Equal(t, map[string]map[string]string{"pool1": {"env": "dev"}}, lb.PoolLabels)
-	assert.Equal(t, []string{"expose-all-ports=true", "exposed-port=8080"}, lb.defaultOpts)
+	assert.ElementsMatch(t, []string{"expose-all-ports=true", "exposed-port=8080"}, lb.defaultOpts)
 	_, ok := r.(router.TLSRouter)
 	assert.False(t, ok)
 
@@ -472,7 +472,7 @@ func TestLBRouterEnsureBackendWithInstanceAndDefaultOpts(t *testing.T) {
 	assert.Equal(t, map[string]string{
 		// router/api sent the pool and the team owner as opts.
 		"tsuru.io/app-teamowner": "team1",
-		"router.tsuru.io/opts":   `{"Pool":"pool1","ExposedPort":"8080","AdditionalOpts":{"my-opt":"v","tsuru.io/app-teamowner":"team1"},"HeaderOpts":["exposed-port=8080","my-opt=default"]}`,
+		"router.tsuru.io/opts":   `{"Pool":"pool1","ExposedPort":"8080","AdditionalOpts":{"my-opt":"v","tsuru.io/app-teamowner":"team1"}}`,
 	}, svc.Annotations)
 	assert.Equal(t, int32(8080), svc.Spec.Ports[0].Port)
 

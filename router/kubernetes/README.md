@@ -124,7 +124,7 @@ Do these steps for each router:
 7. Run `tsuru app-router-list` on a few apps, and make sure that the addresses and the status did not change.
 8. Stop that kubernetes-router, or remove this router from it. Do not stop it before step 4, because every router call fails until the update.
 
-The router stores the opts of the app in the `router.tsuru.io/opts` annotation, with the default opts in the order of their names. If the old router sent several `X-Router-Opt` headers in a different order, the first call after the switch writes the annotation again. This update does not change the load balancer.
+The router stores the opts of the app in the `router.tsuru.io/opts` annotation. kubernetes-router also stored the `X-Router-Opt` values and the ingress opts of the app there, and this router does not. So if the old router sent `X-Router-Opt` headers, the first call after the switch writes the annotation of each app again. This update does not change the load balancer.
 
 ### Routers with `multi-cluster`
 
