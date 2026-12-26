@@ -404,7 +404,7 @@ func TestCreateLBRouterConfig(t *testing.T) {
 		"default-opts":      map[string]any{"exposed-port": "8080", "expose-all-ports": "true"},
 	}))
 	require.NoError(t, err)
-	lb := r.(*lbRouter)
+	lb := r.(*loadBalancerRouter)
 	assert.Equal(t, "r1", lb.GetName())
 	assert.Equal(t, "kubernetes-loadbalancer", lb.GetType())
 	assert.Equal(t, "inst", lb.instance)

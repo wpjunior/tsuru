@@ -31,11 +31,11 @@ const (
 	annotationOptPrefix = "svc-annotation-"
 )
 
-var _ router.Router = &lbRouter{}
+var _ router.Router = &loadBalancerRouter{}
 
-// lbRouter is the kubernetes-loadbalancer router. It manages the LoadBalancer
+// loadBalancerRouter is the kubernetes-loadbalancer router. It manages the LoadBalancer
 // service of an app in the cluster of the app's pool.
-type lbRouter struct {
+type loadBalancerRouter struct {
 	baseRouter
 
 	// OptsAsLabels maps router additional options to labels to be set on the service
@@ -48,10 +48,10 @@ type lbRouter struct {
 	PoolLabels map[string]map[string]string
 }
 
-func (s *lbRouter) GetType() string { return loadBalancerRouterType }
+func (s *loadBalancerRouter) GetType() string { return loadBalancerRouterType }
 
 // RemoveBackend removes the LoadBalancer service
-func (s *lbRouter) RemoveBackend(ctx context.Context, app *appTypes.App) (err error) {
+func (s *loadBalancerRouter) RemoveBackend(ctx context.Context, app *appTypes.App) (err error) {
 	defer s.instrument(&err)()
 	// A missing app custom resource fails forApp, and it means no service, as
 	// it did in kubernetes-router.
@@ -66,7 +66,7 @@ func (s *lbRouter) RemoveBackend(ctx context.Context, app *appTypes.App) (err er
 }
 
 // Addresses returns the LoadBalancer IP
-func (s *lbRouter) Addresses(ctx context.Context, app *appTypes.App) (_ []string, err error) {
+func (s *loadBalancerRouter) Addresses(ctx context.Context, app *appTypes.App) (_ []string, err error) {
 	defer s.instrument(&err)()
 	service, _, err := s.getLBServiceForApp(ctx, app)
 	if err != nil {
@@ -95,7 +95,7 @@ func (s *lbRouter) Addresses(ctx context.Context, app *appTypes.App) (_ []string
 }
 
 // supportedOptions returns all the supported options
-func (s *lbRouter) supportedOptions() map[string]string {
+func (s *loadBalancerRouter) supportedOptions() map[string]string {
 	opts := map[string]string{
 		ExposedPort:       "",
 		exposeAllPortsOpt: "Expose all ports used by application in the Load Balancer. Defaults to false.",
@@ -110,7 +110,7 @@ func (s *lbRouter) supportedOptions() map[string]string {
 }
 
 // GetInfo returns the supported options and their docs.
-func (s *lbRouter) GetInfo(ctx context.Context) (map[string]string, error) {
+func (s *loadBalancerRouter) GetInfo(ctx context.Context) (map[string]string, error) {
 	opts := s.supportedOptions()
 	// The kubernetes-router API filled the doc of an option with an empty doc.
 	if opts[ExposedPort] == "" {
@@ -119,7 +119,7 @@ func (s *lbRouter) GetInfo(ctx context.Context) (map[string]string, error) {
 	return opts, nil
 }
 
-func (s *lbRouter) GetBackendStatus(ctx context.Context, app *appTypes.App) (_ router.RouterBackendStatus, err error) {
+func (s *loadBalancerRouter) GetBackendStatus(ctx context.Context, app *appTypes.App) (_ router.RouterBackendStatus, err error) {
 	defer s.instrument(&err)()
 	service, c, err := s.getLBServiceForApp(ctx, app)
 	if err != nil {
@@ -142,7 +142,7 @@ func (s *lbRouter) GetBackendStatus(ctx context.Context, app *appTypes.App) (_ r
 // getLBServiceForApp finds the cluster of the app and gets the service. A
 // missing app custom resource fails forApp with a not found error, and it
 // means no service yet, as it did in kubernetes-router.
-func (s *lbRouter) getLBServiceForApp(ctx context.Context, app *appTypes.App) (*v1.Service, *appCluster, error) {
+func (s *loadBalancerRouter) getLBServiceForApp(ctx context.Context, app *appTypes.App) (*v1.Service, *appCluster, error) {
 	c, err := s.forApp(ctx, app)
 	if err != nil {
 		return nil, nil, err
@@ -151,11 +151,11 @@ func (s *lbRouter) getLBServiceForApp(ctx context.Context, app *appTypes.App) (*
 	return service, c, err
 }
 
-func (s *lbRouter) getLBService(ctx context.Context, c *appCluster, appName string) (*v1.Service, error) {
+func (s *loadBalancerRouter) getLBService(ctx context.Context, c *appCluster, appName string) (*v1.Service, error) {
 	return c.Client.CoreV1().Services(c.namespace).Get(ctx, s.serviceName(appName), metav1.GetOptions{})
 }
 
-func (s *lbRouter) serviceName(appName string) string {
+func (s *loadBalancerRouter) serviceName(appName string) string {
 	return hashedResourceName(s.instance, fmt.Sprintf("%s-router-lb", appName), 63)
 }
 
@@ -169,7 +169,7 @@ func isReady(service *v1.Service) bool {
 
 // EnsureBackend creates or updates the LoadBalancer service copying the web
 // service labels, selectors, annotations and ports
-func (s *lbRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o router.EnsureBackendOpts) (err error) {
+func (s *loadBalancerRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o router.EnsureBackendOpts) (err error) {
 	defer s.instrument(&err)()
 	c, err := s.forApp(ctx, app)
 	if err != nil {
@@ -182,7 +182,7 @@ func (s *lbRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o route
 	return s.ensure(ctx, c, app.Name, opts, o.Team, o.Prefixes)
 }
 
-func (s *lbRouter) ensure(ctx context.Context, c *appCluster, appName string, opts LoadBalancerOpts, team string, prefixes []router.BackendPrefix) error {
+func (s *loadBalancerRouter) ensure(ctx context.Context, c *appCluster, appName string, opts LoadBalancerOpts, team string, prefixes []router.BackendPrefix) error {
 	isNew := false
 	existingLBService, err := s.getLBService(ctx, c, appName)
 	var lbService *v1.Service
@@ -244,7 +244,7 @@ func (s *lbRouter) ensure(ctx context.Context, c *appCluster, appName string, op
 	return nil
 }
 
-func (s *lbRouter) fillLabelsAndAnnotations(svc *v1.Service, appName string, webService *v1.Service, opts LoadBalancerOpts, backendTarget map[string]string, team string) error {
+func (s *loadBalancerRouter) fillLabelsAndAnnotations(svc *v1.Service, appName string, webService *v1.Service, opts LoadBalancerOpts, backendTarget map[string]string, team string) error {
 	optsLabels := make(map[string]string)
 	registeredOpts := s.supportedOptions()
 

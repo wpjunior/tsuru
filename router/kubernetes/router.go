@@ -183,7 +183,7 @@ func createLBRouter(routerName string, config router.ConfigGetter) (router.Route
 	if err != nil {
 		return nil, err
 	}
-	r := &lbRouter{baseRouter: base}
+	r := &loadBalancerRouter{baseRouter: base}
 	if r.OptsAsLabels, err = mapFromConfig(config, "opts-to-label"); err != nil {
 		return nil, err
 	}

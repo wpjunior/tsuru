@@ -31,7 +31,7 @@ import (
 // cluster. Its methods have the signatures of the kubernetes-router LBService,
 // so the ported tests keep their bodies.
 type fakeLBService struct {
-	*lbRouter
+	*loadBalancerRouter
 	*appCluster
 }
 
@@ -55,7 +55,7 @@ type lbEnsureOpts struct {
 
 func createFakeLBService() fakeLBService {
 	return fakeLBService{
-		lbRouter: &lbRouter{
+		loadBalancerRouter: &loadBalancerRouter{
 			OptsAsLabels:     make(map[string]string),
 			OptsAsLabelsDocs: make(map[string]string),
 		},
