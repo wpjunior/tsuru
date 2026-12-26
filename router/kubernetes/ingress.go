@@ -116,7 +116,7 @@ func (k *ingressRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o 
 	if err != nil {
 		return err
 	}
-	routerOpts, err := parseOpts(addDefaultOpts(app, o.Opts), k.defaultOpts)
+	routerOpts, err := parseIngressOpts(addDefaultOpts(app, o.Opts), k.defaultOpts)
 	if err != nil {
 		return err
 	}
@@ -265,7 +265,7 @@ func (k *ingressRouter) mergeIngressAndUpdate(ctx context.Context, ingress *netw
 	return nil
 }
 
-func buildIngressSpec(hosts map[string]string, path string, services map[string]*v1.Service, k *ingressRouter, routerOpts Opts) networkingV1.IngressSpec {
+func buildIngressSpec(hosts map[string]string, path string, services map[string]*v1.Service, k *ingressRouter, routerOpts IngressOpts) networkingV1.IngressSpec {
 	pathType := networkingV1.PathTypeImplementationSpecific
 	rules := []networkingV1.IngressRule{}
 	for k, service := range services {
@@ -320,7 +320,7 @@ type ensureCNameBackendOpts struct {
 	certIssuer string
 	parent     *networkingV1.Ingress
 	service    *v1.Service
-	routerOpts Opts
+	routerOpts IngressOpts
 	tags       []string
 }
 
@@ -757,7 +757,7 @@ func (s *ingressRouter) GetInfo(ctx context.Context) (map[string]string, error) 
 	return opts, nil
 }
 
-func (s *ingressRouter) fillIngressMeta(i *networkingV1.Ingress, routerOpts Opts, appName string, team string, tags []string) {
+func (s *ingressRouter) fillIngressMeta(i *networkingV1.Ingress, routerOpts IngressOpts, appName string, team string, tags []string) {
 	if i.ObjectMeta.Labels == nil {
 		i.ObjectMeta.Labels = map[string]string{}
 	}

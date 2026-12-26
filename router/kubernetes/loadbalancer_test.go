@@ -35,10 +35,20 @@ type fakeLBService struct {
 	*appCluster
 }
 
+// flatOpts has the load balancer fields of the kubernetes-router Opts, so
+// the ported tests keep their literals.
+type flatOpts struct {
+	Pool                  string
+	Domain                string
+	DomainSuffix          string
+	ExternalTrafficPolicy string
+	AdditionalOpts        map[string]string
+}
+
 // lbEnsureOpts has the shape of the kubernetes-router EnsureBackendOpts, with
 // the opts already parsed.
 type lbEnsureOpts struct {
-	Opts     Opts
+	Opts     flatOpts
 	Team     string
 	Prefixes []router.BackendPrefix
 }
@@ -61,7 +71,12 @@ func (s fakeLBService) Ensure(ctx context.Context, appName string, o lbEnsureOpt
 	if err != nil {
 		return err
 	}
-	return s.ensure(ctx, c, appName, o.Opts, o.Team, o.Prefixes)
+	opts := LoadBalancerOpts{
+		Opts:                  Opts{Domain: o.Opts.Domain, DomainSuffix: o.Opts.DomainSuffix, AdditionalOpts: o.Opts.AdditionalOpts},
+		Pool:                  o.Opts.Pool,
+		ExternalTrafficPolicy: o.Opts.ExternalTrafficPolicy,
+	}
+	return s.ensure(ctx, c, appName, opts, o.Team, o.Prefixes)
 }
 
 func (s fakeLBService) Remove(ctx context.Context, appName string) error {
@@ -103,7 +118,7 @@ func TestLBEnsure(t *testing.T) {
 	svc.OptsAsLabels["my-opt"] = "my-opt-as-label"
 	svc.PoolLabels = map[string]map[string]string{"mypool": {"pool-env": "dev"}, "otherpool": {"pool-env": "prod"}}
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{Pool: "mypool", AdditionalOpts: map[string]string{"my-opt": "value"}, DomainSuffix: "myapps.io"},
+		Opts: flatOpts{Pool: "mypool", AdditionalOpts: map[string]string{"my-opt": "value"}, DomainSuffix: "myapps.io"},
 		Prefixes: []router.BackendPrefix{
 			{
 				Target: map[string]string{
@@ -138,7 +153,7 @@ func TestLBEnsureWithExternalTrafficPolicy(t *testing.T) {
 	svc.Annotations = map[string]string{"annotation": "annval"}
 	svc.PoolLabels = map[string]map[string]string{"mypool": {"pool-env": "dev"}, "otherpool": {"pool-env": "prod"}}
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{Pool: "mypool", ExternalTrafficPolicy: "Local", AdditionalOpts: map[string]string{"tsuru.io/app-team": "team2"}, DomainSuffix: "myapps.io"},
+		Opts: flatOpts{Pool: "mypool", ExternalTrafficPolicy: "Local", AdditionalOpts: map[string]string{"tsuru.io/app-team": "team2"}, DomainSuffix: "myapps.io"},
 		Team: "team2",
 		Prefixes: []router.BackendPrefix{
 			{
@@ -179,7 +194,7 @@ func TestLBEnsureWithDomain(t *testing.T) {
 	require.NoError(t, err)
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			Pool:           "mypool",
 			AdditionalOpts: map[string]string{"my-opt": "value"},
 			Domain:         "myappdomain.zone.io",
@@ -220,7 +235,7 @@ func TestLBEnsureCustomAnnotation(t *testing.T) {
 	require.NoError(t, err)
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			Pool: "mypool",
 			AdditionalOpts: map[string]string{
 				"my-opt":                 "value",
@@ -274,7 +289,7 @@ func TestLBEnsureDefaultPort(t *testing.T) {
 		return false, nil, nil
 	})
 	err = svc.Ensure(ctx, "myapp", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			Pool: "mypool",
 			AdditionalOpts: map[string]string{
 				"my-opt": "value",
@@ -318,7 +333,7 @@ func TestLBEnsureAppNamespace(t *testing.T) {
 	createApp("app", "custom-namespace")
 
 	err = svc.Ensure(ctx, "app", lbEnsureOpts{
-		Opts: Opts{},
+		Opts: flatOpts{},
 		Prefixes: []router.BackendPrefix{
 			{
 				Target: map[string]string{
@@ -357,7 +372,7 @@ func TestLBRemove(t *testing.T) {
 			require.NoError(t, err)
 
 			err = svc.Ensure(ctx, "test", lbEnsureOpts{
-				Opts: Opts{},
+				Opts: flatOpts{},
 				Prefixes: []router.BackendPrefix{
 					{
 						Target: map[string]string{
@@ -671,7 +686,7 @@ func TestLBUpdate(t *testing.T) {
 			}
 
 			err := svc.Ensure(ctx, "test", lbEnsureOpts{
-				Opts: Opts{
+				Opts: flatOpts{
 					AdditionalOpts: map[string]string{
 						exposeAllPortsOpt: strconv.FormatBool(tc.exposeAllPorts),
 					},
@@ -704,7 +719,7 @@ func TestLBUpdatePortDiffAndPreserveNodePort(t *testing.T) {
 	err := createAppWebService(svc.Client, svc.namespace, "test")
 	require.NoError(t, err)
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				exposeAllPortsOpt: "true",
 			},
@@ -770,7 +785,7 @@ func TestLBUpdatePortDiffAndPreserveNodePort(t *testing.T) {
 	_, err = svc.Client.CoreV1().Services(svc.namespace).Update(ctx, &webSvc, metav1.UpdateOptions{})
 	require.NoError(t, err)
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				exposeAllPortsOpt: "true",
 			},
@@ -812,7 +827,7 @@ func TestLBUpdatePortDiffAndPreserveNodePort(t *testing.T) {
 	}, service.Spec.Ports)
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				exposeAllPortsOpt: "true",
 			},
@@ -861,7 +876,7 @@ func TestLBUpdateNoChangeInFrozenService(t *testing.T) {
 	err := createAppWebService(svc.Client, svc.namespace, "test")
 	require.NoError(t, err)
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				exposeAllPortsOpt: "true",
 			},
@@ -908,7 +923,7 @@ func TestLBUpdateNoChangeInFrozenService(t *testing.T) {
 	_, err = svc.Client.CoreV1().Services(svc.namespace).Update(ctx, &webSvc, metav1.UpdateOptions{})
 	require.NoError(t, err)
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				exposeAllPortsOpt: "true",
 			},
@@ -1170,7 +1185,7 @@ func TestLBCustomAnnotationAddAndRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				"custom.example.com/environment": "production",
 			},
@@ -1191,7 +1206,7 @@ func TestLBCustomAnnotationAddAndRemove(t *testing.T) {
 	assert.Equal(t, "production", foundService.Annotations["custom.example.com/environment"])
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				"custom.example.com/environment": "staging",
 			},
@@ -1212,7 +1227,7 @@ func TestLBCustomAnnotationAddAndRemove(t *testing.T) {
 	assert.Equal(t, "staging", foundService.Annotations["custom.example.com/environment"])
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				"custom.example.com/environment": "",
 			},
@@ -1242,7 +1257,7 @@ func TestLBOverrideLabel(t *testing.T) {
 	svc.OptsAsLabels["my-label"] = "my-label-key"
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				"my-label": "initial-value",
 			},
@@ -1263,7 +1278,7 @@ func TestLBOverrideLabel(t *testing.T) {
 	assert.Equal(t, "initial-value", foundService.Labels["my-label-key"])
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				"my-label": "",
 			},
@@ -1285,7 +1300,7 @@ func TestLBOverrideLabel(t *testing.T) {
 	assert.True(t, exists, "Label should have been kept intact even with empty value")
 
 	err = svc.Ensure(ctx, "test", lbEnsureOpts{
-		Opts: Opts{
+		Opts: flatOpts{
 			AdditionalOpts: map[string]string{
 				"my-label": "new-value",
 			},

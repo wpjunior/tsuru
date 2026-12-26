@@ -386,7 +386,7 @@ func TestGetBackendTargetsEmpty(t *testing.T) {
 }
 
 func TestParseOptsDefaultWithoutValue(t *testing.T) {
-	o, err := parseOpts(nil, []string{"flag", "route=/api"})
+	o, err := parseIngressOpts(nil, []string{"flag", "route=/api"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"flag": ""}, o.AdditionalOpts)
 	assert.Equal(t, "/api", o.Route)

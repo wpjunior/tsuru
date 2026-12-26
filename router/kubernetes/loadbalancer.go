@@ -175,14 +175,14 @@ func (s *lbRouter) EnsureBackend(ctx context.Context, app *appTypes.App, o route
 	if err != nil {
 		return err
 	}
-	opts, err := parseOpts(addDefaultOpts(app, o.Opts), s.defaultOpts)
+	opts, err := parseLoadBalancerOpts(addDefaultOpts(app, o.Opts), s.defaultOpts)
 	if err != nil {
 		return err
 	}
 	return s.ensure(ctx, c, app.Name, opts, o.Team, o.Prefixes)
 }
 
-func (s *lbRouter) ensure(ctx context.Context, c *appCluster, appName string, opts Opts, team string, prefixes []router.BackendPrefix) error {
+func (s *lbRouter) ensure(ctx context.Context, c *appCluster, appName string, opts LoadBalancerOpts, team string, prefixes []router.BackendPrefix) error {
 	isNew := false
 	existingLBService, err := s.getLBService(ctx, c, appName)
 	var lbService *v1.Service
@@ -244,7 +244,7 @@ func (s *lbRouter) ensure(ctx context.Context, c *appCluster, appName string, op
 	return nil
 }
 
-func (s *lbRouter) fillLabelsAndAnnotations(svc *v1.Service, appName string, webService *v1.Service, opts Opts, backendTarget map[string]string, team string) error {
+func (s *lbRouter) fillLabelsAndAnnotations(svc *v1.Service, appName string, webService *v1.Service, opts LoadBalancerOpts, backendTarget map[string]string, team string) error {
 	optsLabels := make(map[string]string)
 	registeredOpts := s.supportedOptions()
 
@@ -327,7 +327,7 @@ func (s *lbRouter) fillLabelsAndAnnotations(svc *v1.Service, appName string, web
 	return nil
 }
 
-func portsForService(svc *v1.Service, opts Opts, baseSvc *v1.Service) []v1.ServicePort {
+func portsForService(svc *v1.Service, opts LoadBalancerOpts, baseSvc *v1.Service) []v1.ServicePort {
 	additionalPort, _ := strconv.Atoi(opts.ExposedPort)
 	if additionalPort == 0 {
 		additionalPort = defaultLBPort
