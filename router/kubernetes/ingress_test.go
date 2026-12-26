@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package kubernetesingress
+package kubernetes
 
 // Ported from github.com/tsuru/kubernetes-router (kubernetes/ingress_test.go).
 // The expected objects are unchanged: they are the contract that this router

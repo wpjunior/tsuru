@@ -2,11 +2,11 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package kubernetesingress is a router that manages Ingress objects in the
+// Package kubernetes is a router that manages Ingress objects in the
 // cluster of the app's pool. It replaces kubernetes-router in ingress and
 // ingress-nginx mode, and it creates the same objects, so an existing "api"
 // router can switch to this type in place.
-package kubernetesingress
+package kubernetes
 
 import (
 	"context"
@@ -41,10 +41,10 @@ var (
 )
 
 func init() {
-	router.Register(routerType, createRouter)
+	router.Register(routerType, createIngressRouter)
 }
 
-func createRouter(routerName string, config router.ConfigGetter) (router.Router, error) {
+func createIngressRouter(routerName string, config router.ConfigGetter) (router.Router, error) {
 	r := &ingressRouter{name: routerName, timeout: defaultTimeout, DomainSuffix: "local"}
 	mode := modeIngress
 	var timeout string

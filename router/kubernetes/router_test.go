@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package kubernetesingress
+package kubernetes
 
 import (
 	"testing"
@@ -17,7 +17,7 @@ import (
 )
 
 func TestCreateRouterConfig(t *testing.T) {
-	r, err := createRouter("r1", router.ConfigGetterFromData(map[string]any{
+	r, err := createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{
 		"instance":                    "inst",
 		"ingress-domain":              "apps.example.com",
 		"ingress-class":               "custom",
@@ -48,7 +48,7 @@ func TestCreateRouterConfig(t *testing.T) {
 }
 
 func TestCreateRouterDefaults(t *testing.T) {
-	r, err := createRouter("r1", router.ConfigGetterFromData(map[string]any{}))
+	r, err := createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{}))
 	require.NoError(t, err)
 	ir := r.(*ingressRouter)
 	assert.Equal(t, "local", ir.DomainSuffix)
@@ -57,7 +57,7 @@ func TestCreateRouterDefaults(t *testing.T) {
 }
 
 func TestCreateRouterIngressNginxPreset(t *testing.T) {
-	r, err := createRouter("r1", router.ConfigGetterFromData(map[string]any{
+	r, err := createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{
 		"mode":          "ingress-nginx",
 		"ingress-class": "ignored",
 	}))
@@ -68,21 +68,21 @@ func TestCreateRouterIngressNginxPreset(t *testing.T) {
 }
 
 func TestCreateRouterInvalidConfig(t *testing.T) {
-	_, err := createRouter("r1", router.ConfigGetterFromData(map[string]any{"mode": "service"}))
+	_, err := createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{"mode": "service"}))
 	assert.ErrorContains(t, err, `invalid mode "service"`)
-	_, err = createRouter("r1", router.ConfigGetterFromData(map[string]any{"k8s-labels": "a=b"}))
+	_, err = createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{"k8s-labels": "a=b"}))
 	assert.ErrorContains(t, err, "invalid k8s-labels configuration")
-	_, err = createRouter("r1", router.ConfigGetterFromData(map[string]any{"k8s-timeout": "ten"}))
+	_, err = createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{"k8s-timeout": "ten"}))
 	assert.ErrorContains(t, err, "invalid k8s-timeout")
 }
 
 func TestCreateRouterHTTPOnlyHasNoTLS(t *testing.T) {
-	r, err := createRouter("r1", router.ConfigGetterFromData(map[string]any{}))
+	r, err := createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{}))
 	require.NoError(t, err)
 	_, ok := r.(router.TLSRouter)
 	assert.True(t, ok)
 
-	r, err = createRouter("r1", router.ConfigGetterFromData(map[string]any{
+	r, err = createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{
 		"default-opts": map[string]any{"http-only": "true"},
 	}))
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestRouterEnsureBackendWithInstanceAndDefaultOpts(t *testing.T) {
 		DynamicClient: newFakeDynamicClient(),
 	})
 
-	r, err := createRouter("r1", router.ConfigGetterFromData(map[string]any{
+	r, err := createIngressRouter("r1", router.ConfigGetterFromData(map[string]any{
 		"instance":       "inst",
 		"ingress-domain": "mycloud.com",
 		"k8s-labels":     map[string]any{"controller": "c"},
