@@ -263,16 +263,15 @@ func (s *loadBalancerRouter) fillLabelsAndAnnotations(svc *v1.Service, appName s
 			continue
 		}
 
-		if strings.HasPrefix(optName, annotationOptPrefix) {
+		if name, ok := strings.CutPrefix(optName, annotationOptPrefix); ok {
 			// Legacy tsuru versions do not support opt names with `.`. As a
 			// workaround we accept opts with the prefix `svc-annotation-` to
 			// use `:` instead of `.`.
-			optName = strings.TrimPrefix(optName, annotationOptPrefix)
-			optName = strings.ReplaceAll(optName, ":", ".")
+			optName = strings.ReplaceAll(name, ":", ".")
 		}
 
-		if strings.HasSuffix(optName, "-") {
-			delete(annotations, strings.TrimSuffix(optName, "-"))
+		if name, ok := strings.CutSuffix(optName, "-"); ok {
+			delete(annotations, name)
 		} else if optValue == "" {
 			delete(annotations, optName)
 		} else {

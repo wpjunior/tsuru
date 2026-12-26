@@ -11,6 +11,7 @@ package kubernetes
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"strconv"
 	"testing"
@@ -364,7 +365,6 @@ func TestLBRemove(t *testing.T) {
 		{"ignoresNotFound", "notfound", nil, 2},
 	}
 	for _, tc := range tt {
-		tc := tc
 		t.Run(tc.testName, func(t *testing.T) {
 			svc := createFakeLBService()
 
@@ -676,7 +676,6 @@ func TestLBUpdate(t *testing.T) {
 	}
 
 	for _, tc := range tt {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			svc := createFakeLBService()
 
@@ -1133,9 +1132,7 @@ func defaultService(app, namespace string, labels, annotations, selector map[str
 			},
 		},
 	}
-	for k, v := range labels {
-		svc.ObjectMeta.Labels[k] = v
-	}
+	maps.Copy(svc.ObjectMeta.Labels, labels)
 	return &svc
 }
 
