@@ -81,8 +81,7 @@ func (o *LoadBalancerOpts) ToAnnotations() (map[string]string, error) {
 }
 
 func parseIngressOpts(m map[string]any, defaults []string) (o IngressOpts, err error) {
-	o.Opts, err = parseOpts(m, defaults, func(k, v string) (bool, error) {
-		var err error
+	o.Opts = parseOpts(m, defaults, func(k, v string) bool {
 		switch k {
 		case "tsuru.io/app-pool", ExposedPort, ExternalTrafficPolicy:
 			// Opts of the load balancer. kubernetes-router knew them, so they never became annotations.
@@ -97,15 +96,15 @@ func parseIngressOpts(m map[string]any, defaults []string) (o IngressOpts, err e
 		case AllPrefixes:
 			o.ExposeAllServices, err = strconv.ParseBool(v)
 		default:
-			return false, nil
+			return false
 		}
-		return true, err
+		return true
 	})
 	return o, err
 }
 
 func parseLoadBalancerOpts(m map[string]any, defaults []string) (o LoadBalancerOpts, err error) {
-	o.Opts, err = parseOpts(m, defaults, func(k, v string) (bool, error) {
+	o.Opts = parseOpts(m, defaults, func(k, v string) bool {
 		switch k {
 		case "tsuru.io/app-pool":
 			o.Pool = v
@@ -113,12 +112,16 @@ func parseLoadBalancerOpts(m map[string]any, defaults []string) (o LoadBalancerO
 			o.ExposedPort = v
 		case ExternalTrafficPolicy:
 			o.ExternalTrafficPolicy = v
-		case Route, HTTPOnly, Acme, AcmeCName, AllPrefixes:
-			// Opts of the ingress. kubernetes-router knew them, so they never became annotations.
+		case Route:
+			// An opt of the ingress. kubernetes-router knew it, so it never became an annotation.
+		case HTTPOnly, Acme, AcmeCName, AllPrefixes:
+			// Opts of the ingress too. kubernetes-router parsed them for every
+			// mode, so an invalid value is an error here as well.
+			_, err = strconv.ParseBool(v)
 		default:
-			return false, nil
+			return false
 		}
-		return true, nil
+		return true
 	})
 	return o, err
 }
@@ -128,7 +131,7 @@ func parseLoadBalancerOpts(m map[string]any, defaults []string) (o LoadBalancerO
 // The unknown opts go to AdditionalOpts. kubernetes-router decoded the
 // same opts from JSON, and a value that is not a string was ignored there too.
 // defaults are "key=value" opts that apply when m does not have the key.
-func parseOpts(m map[string]any, defaults []string, set func(k, v string) (bool, error)) (o Opts, err error) {
+func parseOpts(m map[string]any, defaults []string, set func(k, v string) bool) (o Opts) {
 	m = maps.Clone(m)
 	if m == nil {
 		m = map[string]any{}
@@ -161,15 +164,11 @@ func parseOpts(m map[string]any, defaults []string, set func(k, v string) (bool,
 		case DomainPrefix:
 			o.DomainPrefix = strV
 		default:
-			known, setErr := set(k, strV)
-			if setErr != nil {
-				err = setErr
-			}
-			if !known {
+			if !set(k, strV) {
 				o.AdditionalOpts[k] = strV
 			}
 		}
 	}
 
-	return o, err
+	return o
 }
