@@ -11,6 +11,7 @@ import (
 	"fmt"
 
 	"github.com/tsuru/config"
+	"github.com/tsuru/tsuru/secret/google"
 	"github.com/tsuru/tsuru/secret/vault"
 	"github.com/tsuru/tsuru/types/secret"
 )
@@ -24,6 +25,8 @@ func SecretService() (secret.SecretStorage, error) {
 		return secret.NoopStorage{}, nil
 	case "vault":
 		return vault.New(context.Background())
+	case "google":
+		return google.New(context.Background())
 	}
-	return nil, fmt.Errorf("unknown secret storage %q in secrets:storage, the options are: vault", backend)
+	return nil, fmt.Errorf("unknown secret storage %q in secrets:storage, the options are: google, vault", backend)
 }
