@@ -1371,6 +1371,8 @@ func TestRemoveCertificate(t *testing.T) {
 	require.NoError(t, err)
 	err = svc.RemoveCertificate(ctx, appFor("test-blue"), "test-blue.mycloud.com")
 	require.NoError(t, err)
+	_, err = svc.Client.CoreV1().Secrets(svc.namespace).Get(ctx, svc.secretName("test-blue", "test-blue.mycloud.com"), metav1.GetOptions{})
+	assert.True(t, k8sErrors.IsNotFound(err))
 }
 
 func TestRemoveCertificateWithMultipleTLSEntries(t *testing.T) {

@@ -109,7 +109,7 @@ func getBackendTargets(prefixes []router.BackendPrefix, allBackends bool) (map[s
 			allTargets["default"] = baseTarget
 		}
 	}
-	if len(allTargets) <= 0 {
+	if allTargets["default"] == nil {
 		return nil, ErrNoBackendTarget
 	}
 
