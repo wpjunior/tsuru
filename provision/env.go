@@ -106,6 +106,96 @@ func ResolveJobSecrets(ctx context.Context, job *jobTypes.Job) (*jobTypes.Job, e
 	return &jobWithSecrets, nil
 }
 
+// StoreAppSecrets writes the values of every private variable of the app to
+// the secret storage and sets the marker of the app. The app must hold the
+// values, so call ResolveAppSecrets first. When secrets:prune-mongodb is true,
+// it also removes the private values from the app, so that the caller saves
+// none in the database.
+//
+// Call the returned function after the database write, see putSecrets.
+func StoreAppSecrets(ctx context.Context, app *appTypes.App) (func(context.Context) error, error) {
+	owner := secretOwner{kind: "app", name: app.Name}
+	removeOld, err := putSecrets(ctx, owner, appSecretValues(owner, app))
+	if err != nil {
+		return nil, err
+	}
+	backend, _ := config.GetString("secrets:storage")
+	prune, _ := config.GetBool("secrets:prune-mongodb")
+	app.SecretStorage = &secret.Marker{Backend: backend, Pruned: prune}
+	if prune {
+		for name, e := range app.Env {
+			if !e.Public {
+				e.Value = ""
+				app.Env[name] = e
+			}
+		}
+		for i := range app.ServiceEnvs {
+			if !app.ServiceEnvs[i].Public {
+				app.ServiceEnvs[i].Value = ""
+			}
+		}
+	}
+	return removeOld, nil
+}
+
+// appSecretValues groups the private values of the app by storage path.
+func appSecretValues(owner secretOwner, app *appTypes.App) map[string]secret.Values {
+	// always write the app path, so that an unset of the last private variable empties it
+	valuesByPath := map[string]secret.Values{owner.path(): {}}
+	for _, e := range app.Env {
+		if !e.Public {
+			valuesByPath[owner.path()][e.Name] = e.Value
+		}
+	}
+	for _, e := range app.ServiceEnvs {
+		if e.Public {
+			continue
+		}
+		path := owner.servicePath(e)
+		if valuesByPath[path] == nil {
+			valuesByPath[path] = secret.Values{}
+		}
+		valuesByPath[path][e.Name] = e.Value
+	}
+	return valuesByPath
+}
+
+// putSecrets writes the new values of each path, but keeps the variables that
+// the owner removed. If the database write fails after it, the database still
+// names those variables, and the storage still has them.
+//
+// The returned function removes the old variables. Call it after the database
+// write succeeds.
+func putSecrets(ctx context.Context, owner secretOwner, valuesByPath map[string]secret.Values) (func(context.Context) error, error) {
+	pathsWithOld := map[string]secret.Values{}
+	for path, values := range valuesByPath {
+		current, err := secretGet(ctx, owner, path)
+		if err != nil {
+			return nil, err
+		}
+		merged := secret.Values{}
+		maps.Copy(merged, current)
+		maps.Copy(merged, values)
+		if len(merged) > len(values) {
+			pathsWithOld[path] = values
+		}
+		err = secretPut(ctx, owner, path, merged)
+		if err != nil {
+			return nil, err
+		}
+	}
+	removeOld := func(ctx context.Context) error {
+		for path, values := range pathsWithOld {
+			err := secretPut(ctx, owner, path, values)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return removeOld, nil
+}
+
 // envWithSecrets returns a copy of the app envs with the values of the
 // private variables.
 func envWithSecrets(ctx context.Context, owner secretOwner, appEnvs map[string]bindTypes.EnvVar) (map[string]bindTypes.EnvVar, error) {
@@ -164,6 +254,11 @@ func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, serviceEnvs 
 func secretGet(ctx context.Context, owner secretOwner, path string) (secret.Values, error) {
 	values, err := servicemanager.Secret.Get(ctx, path)
 	return values, errors.Wrapf(err, "unable to read the private variables of %s from the secret storage", owner)
+}
+
+func secretPut(ctx context.Context, owner secretOwner, path string, values secret.Values) error {
+	err := servicemanager.Secret.Put(ctx, path, values)
+	return errors.Wrapf(err, "unable to write the private variables of %s to the secret storage", owner)
 }
 
 func secretValue(owner secretOwner, values secret.Values, name string) (string, error) {
