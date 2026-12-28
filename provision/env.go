@@ -364,9 +364,18 @@ func serviceEnvsWithSecrets(ctx context.Context, owner secretOwner, serviceEnvs 
 	return envs, nil
 }
 
+// storageGetError is an error of Get on the secret storage. It is the only
+// error that starts the fallback, see ResolveAppSecretsWithFallback.
+type storageGetError struct{ error }
+
+func (e storageGetError) Unwrap() error { return e.error }
+
 func secretGet(ctx context.Context, owner secretOwner, path string) (secret.Values, error) {
 	values, err := servicemanager.Secret.Get(ctx, path)
-	return values, errors.Wrapf(err, "unable to read the private variables of %s from the secret storage", owner)
+	if err != nil {
+		return nil, storageGetError{errors.Wrapf(err, "unable to read the private variables of %s from the secret storage", owner)}
+	}
+	return values, nil
 }
 
 func secretPut(ctx context.Context, owner secretOwner, path string, values secret.Values) error {
