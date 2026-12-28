@@ -1621,3 +1621,22 @@ func (s *S) TestAddAndRemoveServiceEnvSecretStorage(c *check.C) {
 	c.Assert(j.Spec.ServiceEnvs, check.HasLen, 1)
 	c.Assert(j.Spec.ServiceEnvs[0].InstanceName, check.Equals, "two")
 }
+
+func (s *S) TestRemoveJobSecretStorage(c *check.C) {
+	ctx := context.TODO()
+	j := s.newSecretStorageJob(c)
+	err := SetEnvs(ctx, j, bindTypes.SetEnvArgs{Envs: []bindTypes.EnvVar{{Name: "PRIV", Value: "s3cret"}}})
+	c.Assert(err, check.IsNil)
+	err = servicemanager.Job.AddServiceEnv(ctx, s.getJob(c), jobTypes.AddInstanceArgs{Envs: []bindTypes.ServiceEnvVar{
+		{EnvVar: bindTypes.EnvVar{Name: "DATABASE_HOST", Value: "localhost"}, ServiceName: "service", InstanceName: "instance"},
+	}})
+	c.Assert(err, check.IsNil)
+
+	err = servicemanager.Job.RemoveJob(ctx, s.getJob(c))
+	c.Assert(err, check.IsNil)
+	for _, path := range []string{"jobs/myjob", "jobs/myjob/services/service/instance"} {
+		values, err := s.mockService.Secret.Get(ctx, path)
+		c.Assert(err, check.IsNil)
+		c.Assert(values, check.HasLen, 0, check.Commentf("path %s", path))
+	}
+}
