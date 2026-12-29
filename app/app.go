@@ -53,7 +53,6 @@ import (
 	provTypes "github.com/tsuru/tsuru/types/provision"
 	"github.com/tsuru/tsuru/types/quota"
 	routerTypes "github.com/tsuru/tsuru/types/router"
-	"github.com/tsuru/tsuru/types/secret"
 	volumeTypes "github.com/tsuru/tsuru/types/volume"
 	"github.com/tsuru/tsuru/validation"
 	mongoBSON "go.mongodb.org/mongo-driver/bson"
@@ -1561,36 +1560,6 @@ func loadAppSecrets(ctx context.Context, app *appTypes.App) error {
 		return err
 	}
 	app.Env, app.ServiceEnvs = appWithSecrets.Env, appWithSecrets.ServiceEnvs
-	return nil
-}
-
-// MigrateSecretStorage saves again the envs of the apps that m selects. The
-// save moves their private values to where secrets:prune-mongodb asks.
-func MigrateSecretStorage(ctx context.Context, m *provision.SecretMigration) error {
-	apps, err := List(ctx, nil)
-	if err != nil {
-		return err
-	}
-	for _, a := range apps {
-		target := eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: a.Name}
-		allowed := event.Allowed(permission.PermAppReadEvents, permission.Context(permTypes.CtxApp, a.Name))
-		m.Owner(ctx, target, allowed, a.Pool, a.TeamOwner, a.SecretStorage, func() (*secret.Marker, error) {
-			// the app can change before the lock, so load it again
-			app, err := GetByName(ctx, a.Name)
-			if err != nil {
-				return nil, err
-			}
-			if done, err := provision.SecretMigrationDone(app.SecretStorage); done || err != nil {
-				return app.SecretStorage, err
-			}
-			err = loadAppSecrets(ctx, app)
-			if err != nil {
-				return nil, err
-			}
-			err = saveAppEnvs(ctx, app)
-			return app.SecretStorage, err
-		})
-	}
 	return nil
 }
 

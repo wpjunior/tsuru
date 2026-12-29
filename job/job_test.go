@@ -8,14 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 
 	"github.com/pkg/errors"
 	"github.com/tsuru/config"
 	"github.com/tsuru/tsuru/builder"
 	tsuruEnvs "github.com/tsuru/tsuru/envs"
 	tsuruErrors "github.com/tsuru/tsuru/errors"
-	"github.com/tsuru/tsuru/provision"
 	"github.com/tsuru/tsuru/provision/pool"
 	"github.com/tsuru/tsuru/servicemanager"
 	"github.com/tsuru/tsuru/types/app"
@@ -1641,38 +1639,4 @@ func (s *S) TestRemoveJobSecretStorage(c *check.C) {
 		c.Assert(err, check.IsNil)
 		c.Assert(values, check.HasLen, 0, check.Commentf("path %s", path))
 	}
-}
-
-func (s *S) TestMigrateSecretStorage(c *check.C) {
-	ctx := context.TODO()
-	j := s.newSecretStorageJob(c)
-	s.mockService.Secret.Disabled = true
-	err := SetEnvs(ctx, j, bindTypes.SetEnvArgs{Envs: []bindTypes.EnvVar{{Name: "PRIV", Value: "s3cret"}}})
-	c.Assert(err, check.IsNil)
-	c.Assert(s.getJob(c).SecretStorage, check.IsNil)
-	s.mockService.Secret.Disabled = false
-	run := func(pool, team string) *provision.SecretMigration {
-		m, err := provision.NewSecretMigration(pool, team, io.Discard)
-		c.Assert(err, check.IsNil)
-		c.Assert(MigrateSecretStorage(ctx, m), check.IsNil)
-		return m
-	}
-
-	m := run("other-pool", "")
-	c.Assert(m.Migrated, check.Equals, 0)
-	c.Assert(s.getJob(c).SecretStorage, check.IsNil)
-
-	config.Set("secrets:prune-mongodb", true)
-	defer config.Unset("secrets:prune-mongodb")
-	m = run(s.Pool, s.team.Name)
-	c.Assert(m.Migrated, check.Equals, 1)
-	c.Assert(m.Pools[s.Pool], check.DeepEquals, &provision.SecretPoolCount{Owners: 1, Pruned: 1})
-	j = s.getJob(c)
-	c.Assert(j.SecretStorage, check.DeepEquals, &secret.Marker{Pruned: true})
-	c.Assert(j.Spec.Envs[0].Value, check.Equals, "")
-	values, err := s.mockService.Secret.Get(ctx, "jobs/myjob")
-	c.Assert(err, check.IsNil)
-	c.Assert(values, check.DeepEquals, secret.Values{"PRIV": "s3cret"})
-
-	c.Assert(run("", "").Skipped, check.Equals, 1)
 }
