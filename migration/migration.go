@@ -56,7 +56,10 @@ type migration struct {
 	Name     string
 	Ran      bool
 	Optional bool
-	fn       MigrateFunc
+	// repeatable is true for an optional migration that is never recorded
+	// as executed, so it can run again with no force.
+	repeatable bool
+	fn         MigrateFunc
 }
 
 var migrations []migration
@@ -71,6 +74,16 @@ func Register(name string, fn MigrateFunc) error {
 // when calling the Run funcition.
 func RegisterOptional(name string, fn MigrateFunc) error {
 	return register(name, true, fn)
+}
+
+// RegisterRepeatable register an optional migration that can run many times.
+// The Run function never records it as executed.
+func RegisterRepeatable(name string, fn MigrateFunc) error {
+	err := register(name, true, fn)
+	if err == nil {
+		migrations[len(migrations)-1].repeatable = true
+	}
+	return err
 }
 
 func register(name string, optional bool, fn MigrateFunc) error {
@@ -157,10 +170,12 @@ func runOptional(ctx context.Context, args RunArgs) error {
 		if err != nil {
 			return err
 		}
-		toRun.Ran = true
-		_, err = collection.ReplaceOne(ctx, mongoBSON.M{"name": toRun.Name}, toRun, options.Replace().SetUpsert(true))
-		if err != nil {
-			return err
+		if !toRun.repeatable {
+			toRun.Ran = true
+			_, err = collection.ReplaceOne(ctx, mongoBSON.M{"name": toRun.Name}, toRun, options.Replace().SetUpsert(true))
+			if err != nil {
+				return err
+			}
 		}
 	}
 	fmt.Fprintln(args.Writer, "OK")

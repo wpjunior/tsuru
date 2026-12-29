@@ -208,6 +208,27 @@ Running "migration2"... OK
 	c.Assert(buf.String(), check.Equals, expected)
 }
 
+func (s *Suite) TestRunRepeatable(c *check.C) {
+	var buf bytes.Buffer
+	runs := 0
+	err := RegisterRepeatable("migration1", func() error {
+		runs++
+		return nil
+	})
+	c.Assert(err, check.IsNil)
+	err = Run(context.TODO(), RunArgs{Writer: &buf})
+	c.Assert(err, check.IsNil)
+	c.Assert(runs, check.Equals, 0)
+	for range 2 {
+		err = Run(context.TODO(), RunArgs{Name: "migration1", Writer: &buf})
+		c.Assert(err, check.IsNil)
+	}
+	c.Assert(runs, check.Equals, 2)
+	migrations, err := List(context.TODO())
+	c.Assert(err, check.IsNil)
+	c.Assert(migrations[0].Ran, check.Equals, false)
+}
+
 func (s *Suite) TestRunOptionalNotFound(c *check.C) {
 	var buf bytes.Buffer
 	err := Register("migration1", func() error { return nil })

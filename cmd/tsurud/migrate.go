@@ -6,14 +6,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log"
+	"maps"
+	"os"
+	"slices"
 	"strconv"
 
 	"github.com/tsuru/config"
 	"github.com/tsuru/gnuflag"
 	"github.com/tsuru/tablecli"
+	"github.com/tsuru/tsuru/app"
 	"github.com/tsuru/tsuru/cmd"
+	"github.com/tsuru/tsuru/job"
 	"github.com/tsuru/tsuru/migration"
 	"github.com/tsuru/tsuru/provision"
 	kubeMigrate "github.com/tsuru/tsuru/provision/kubernetes/migrate"
@@ -22,7 +29,12 @@ import (
 const (
 	nativeSchemeName       = "native"
 	defaultProvisionerName = "docker"
+	secretMigrationName    = "migrate-secret-storage"
 )
+
+// The migrate command sets these filters, and the secret migration reads
+// them, because a migration function takes no arguments.
+var secretMigrationPool, secretMigrationTeam string
 
 func init() {
 	err := migration.Register("migrate-docker-images", migrateImages)
@@ -30,6 +42,12 @@ func init() {
 		log.Fatalf("unable to register migration: %s", err)
 	}
 	err = migration.Register("migrate-apps-kubernetes-crd", kubeMigrate.MigrateAppsCRDs)
+	if err != nil {
+		log.Fatalf("unable to register migration: %s", err)
+	}
+	err = migration.RegisterRepeatable(secretMigrationName, func() error {
+		return migrateSecretStorage(context.Background(), os.Stdout)
+	})
 	if err != nil {
 		log.Fatalf("unable to register migration: %s", err)
 	}
@@ -77,14 +95,22 @@ type migrateCmd struct {
 func (*migrateCmd) Info() *cmd.Info {
 	return &cmd.Info{
 		Name:  "migrate",
-		Usage: "migrate [-n/--dry] [-f/--force] [--name name]",
+		Usage: "migrate [-n/--dry] [-f/--force] [--name name] [--pool pool] [--team team]",
 		Desc: `Runs migrations from previous versions of tsurud. Only mandatory migrations
 will be executed by default. To execute an optional migration the --name flag
-must be informed.`,
+must be informed.
+
+The migrate-secret-storage migration moves the private environment variables
+of apps and jobs to where secrets:storage and secrets:prune-mongodb ask. It
+can run many times. The --pool and --team flags limit it to the apps and jobs
+of one pool or one team.`,
 	}
 }
 
 func (c *migrateCmd) Run(cmdContext *cmd.Context) error {
+	if (secretMigrationPool != "" || secretMigrationTeam != "") && c.name != secretMigrationName {
+		return fmt.Errorf("--pool and --team work only with --name %s", secretMigrationName)
+	}
 	return migration.Run(context.Background(), migration.RunArgs{
 		Writer: cmdContext.Stdout,
 		Dry:    c.dry,
@@ -103,6 +129,8 @@ func (c *migrateCmd) Flags() *gnuflag.FlagSet {
 		c.fs.BoolVar(&c.force, "force", false, forceMsg)
 		c.fs.BoolVar(&c.force, "f", false, forceMsg)
 		c.fs.StringVar(&c.name, "name", "", "The name of an optional migration to run")
+		c.fs.StringVar(&secretMigrationPool, "pool", "", "Migrate only the apps and jobs of this pool, with --name "+secretMigrationName)
+		c.fs.StringVar(&secretMigrationTeam, "team", "", "Migrate only the apps and jobs of this team, with --name "+secretMigrationName)
 	}
 	return c.fs
 }
@@ -119,6 +147,33 @@ func migrateImages() error {
 			return err
 		}
 		return nil
+	}
+	return nil
+}
+
+func migrateSecretStorage(ctx context.Context, w io.Writer) error {
+	m, err := provision.NewSecretMigration(secretMigrationPool, secretMigrationTeam, w)
+	if err != nil {
+		return err
+	}
+	err = app.MigrateSecretStorage(ctx, m)
+	if err != nil {
+		return err
+	}
+	err = job.MigrateSecretStorage(ctx, m)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "\n%d migrated, %d skipped, %d locked, %d failed\n", m.Migrated, m.Skipped, m.Locked, m.Failed)
+	tbl := tablecli.NewTable()
+	tbl.Headers = tablecli.Row{"Pool", "Owners", "Not migrated", "Dual write", "Pruned"}
+	for _, pool := range slices.Sorted(maps.Keys(m.Pools)) {
+		count := m.Pools[pool]
+		tbl.AddRow(tablecli.Row{pool, strconv.Itoa(count.Owners), strconv.Itoa(count.NotMigrated), strconv.Itoa(count.DualWrite), strconv.Itoa(count.Pruned)})
+	}
+	fmt.Fprint(w, tbl.String())
+	if m.Locked+m.Failed > 0 {
+		return errors.New("some apps or jobs did not migrate, run the migration again")
 	}
 	return nil
 }
