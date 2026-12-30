@@ -24,6 +24,7 @@ import (
 	"github.com/tsuru/tsuru/migration"
 	"github.com/tsuru/tsuru/provision"
 	kubeMigrate "github.com/tsuru/tsuru/provision/kubernetes/migrate"
+	"github.com/tsuru/tsuru/servicemanager"
 )
 
 const (
@@ -152,17 +153,26 @@ func migrateImages() error {
 }
 
 func migrateSecretStorage(ctx context.Context, w io.Writer) error {
-	m, err := provision.NewSecretMigration(secretMigrationPool, secretMigrationTeam, w)
+	if !servicemanager.Secret.Enabled() {
+		// with no storage, a save removes the marker of the owner
+		return errors.New("the secret storage is not enabled, set secrets:storage first")
+	}
+	owners, err := app.SecretOwners(ctx)
 	if err != nil {
 		return err
 	}
-	err = app.MigrateSecretStorage(ctx, m)
+	jobs, err := job.SecretOwners(ctx)
 	if err != nil {
 		return err
 	}
-	err = job.MigrateSecretStorage(ctx, m)
-	if err != nil {
-		return err
+	m := provision.SecretMigration{Pool: secretMigrationPool, Team: secretMigrationTeam}
+	for _, o := range append(owners, jobs...) {
+		saved, err := m.Migrate(ctx, o)
+		if err != nil {
+			fmt.Fprintf(w, "%s %s: not migrated: %s\n", o.Target.Type, o.Target.Value, err)
+		} else if saved {
+			fmt.Fprintf(w, "%s %s: migrated\n", o.Target.Type, o.Target.Value)
+		}
 	}
 	fmt.Fprintf(w, "\n%d migrated, %d skipped, %d locked, %d failed\n", m.Migrated, m.Skipped, m.Locked, m.Failed)
 	tbl := tablecli.NewTable()

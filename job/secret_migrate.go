@@ -15,33 +15,35 @@ import (
 	"github.com/tsuru/tsuru/types/secret"
 )
 
-// MigrateSecretStorage saves again the envs of the jobs that m selects. The
-// save moves their private values to where secrets:prune-mongodb asks.
-func MigrateSecretStorage(ctx context.Context, m *provision.SecretMigration) error {
+// SecretOwners returns every job, as the migrate-secret-storage migration
+// sees it.
+func SecretOwners(ctx context.Context) ([]provision.SecretOwner, error) {
 	svc := &jobService{}
 	jobs, err := svc.List(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, j := range jobs {
-		target := eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: j.Name}
-		allowed := event.Allowed(permission.PermJobReadEvents, permission.Context(permTypes.CtxJob, j.Name))
-		m.Owner(ctx, target, allowed, j.Pool, j.TeamOwner, j.SecretStorage, func() (*secret.Marker, error) {
-			// the job can change before the lock, so load it again
-			job, err := svc.GetByName(ctx, j.Name)
-			if err != nil {
-				return nil, err
-			}
-			if done, err := provision.SecretMigrationDone(job.SecretStorage); done || err != nil {
+	owners := make([]provision.SecretOwner, len(jobs))
+	for i, j := range jobs {
+		owners[i] = provision.SecretOwner{
+			Target:  eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: j.Name},
+			Allowed: event.Allowed(permission.PermJobReadEvents, permission.Context(permTypes.CtxJob, j.Name)),
+			Pool:    j.Pool,
+			Team:    j.TeamOwner,
+			Marker:  j.SecretStorage,
+			Save: func(ctx context.Context) (*secret.Marker, error) {
+				job, err := svc.GetByName(ctx, j.Name)
+				if err != nil {
+					return nil, err
+				}
+				err = loadJobSecrets(ctx, job)
+				if err != nil {
+					return nil, err
+				}
+				err = saveJobEnvField(ctx, job, provision.EnvsField, nil)
 				return job.SecretStorage, err
-			}
-			err = loadJobSecrets(ctx, job)
-			if err != nil {
-				return nil, err
-			}
-			err = saveJobEnvField(ctx, job, provision.EnvsField, nil)
-			return job.SecretStorage, err
-		})
+			},
+		}
 	}
-	return nil
+	return owners, nil
 }

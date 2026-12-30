@@ -51,7 +51,7 @@ func (s *S) TestMigrateSecretStorageFailedOwner(c *check.C) {
 	var buf bytes.Buffer
 	err = migrateSecretStorage(ctx, &buf)
 	c.Assert(err, check.ErrorMatches, "some apps or jobs did not migrate, run the migration again")
-	c.Assert(buf.String(), check.Matches, `(?s)app myapp: failed: .*\n0 migrated, 0 skipped, 0 locked, 1 failed\n.*\| mypool +\| 1 +\| 0 +\| 0 +\| 1 +\|.*`)
+	c.Assert(buf.String(), check.Matches, `(?s)app myapp: not migrated: the values are in the secret storage "other".*\n0 migrated, 0 skipped, 0 locked, 1 failed\n.*\| mypool +\| 1 +\| 0 +\| 0 +\| 1 +\|.*`)
 }
 
 func (s *S) TestMigrateSecretStorageReport(c *check.C) {

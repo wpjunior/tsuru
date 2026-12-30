@@ -5,10 +5,8 @@
 package provision_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 
 	"github.com/tsuru/config"
 	"github.com/tsuru/tsuru/event"
@@ -19,79 +17,100 @@ import (
 	check "gopkg.in/check.v1"
 )
 
-func (s *S) TestSecretMigrationOwner(c *check.C) {
+func (s *S) TestSecretMigrationMigrate(c *check.C) {
 	ctx := context.TODO()
-	_, err := provision.NewSecretMigration("", "", io.Discard)
-	c.Assert(err, check.ErrorMatches, "the secret storage is not enabled.*")
-	s.mockService.Secret.Disabled = false
 	config.Set("secrets:storage", "vault")
 	defer config.Unset("secrets:storage")
-
-	target := func(name string) eventTypes.Target {
-		return eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: name}
-	}
 	allowed := event.Allowed(permission.PermAppReadEvents)
 	dual := &secret.Marker{Backend: "vault"}
 	pruned := &secret.Marker{Backend: "vault", Pruned: true}
-	saves := 0
-	save := func(marker *secret.Marker, err error) func() (*secret.Marker, error) {
-		return func() (*secret.Marker, error) {
-			saves++
-			return marker, err
+	lock, err := event.NewInternal(ctx, &event.Opts{
+		Target:       eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: "locked"},
+		InternalKind: "test",
+		Allowed:      allowed,
+	})
+	c.Assert(err, check.IsNil)
+	defer lock.Done(ctx, nil)
+
+	tests := []struct {
+		name       string
+		pool, team string
+		marker     *secret.Marker
+		saveErr    error
+		wantSaved  bool
+		wantErr    string
+		wantCalled bool
+	}{
+		{name: "other-pool", pool: "pool2", team: "team1"},
+		{name: "other-team", pool: "pool1", team: "team2"},
+		{name: "migrated", pool: "pool1", team: "team1", wantSaved: true, wantCalled: true},
+		{name: "in-place", pool: "pool1", team: "team1", marker: dual},
+		{name: "restored", pool: "pool1", team: "team1", marker: pruned, wantSaved: true, wantCalled: true},
+		{name: "other-backend", pool: "pool1", team: "team1", marker: &secret.Marker{Backend: "google", Pruned: true},
+			wantErr: `the values are in the secret storage "google", but secrets:storage is "vault"`},
+		{name: "broken", pool: "pool1", team: "team1", saveErr: errors.New("boom"), wantErr: "boom", wantCalled: true},
+		{name: "locked", pool: "pool1", team: "team1", wantErr: "event locked: .*"},
+	}
+	m := provision.SecretMigration{Pool: "pool1", Team: "team1"}
+	for _, tt := range tests {
+		called := false
+		saved, err := m.Migrate(ctx, provision.SecretOwner{
+			Target:  eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: tt.name},
+			Allowed: allowed,
+			Pool:    tt.pool,
+			Team:    tt.team,
+			Marker:  tt.marker,
+			Save: func(context.Context) (*secret.Marker, error) {
+				called = true
+				return dual, tt.saveErr
+			},
+		})
+		c.Check(saved, check.Equals, tt.wantSaved, check.Commentf(tt.name))
+		c.Check(called, check.Equals, tt.wantCalled, check.Commentf(tt.name))
+		if tt.wantErr == "" {
+			c.Check(err, check.IsNil, check.Commentf(tt.name))
+		} else {
+			c.Check(err, check.ErrorMatches, tt.wantErr, check.Commentf(tt.name))
 		}
 	}
-	var buf bytes.Buffer
-	m, err := provision.NewSecretMigration("pool1", "team1", &buf)
-	c.Assert(err, check.IsNil)
-
-	// the filters do not select these two
-	m.Owner(ctx, target("other-pool"), allowed, "pool2", "team1", nil, save(dual, nil))
-	m.Owner(ctx, target("other-team"), allowed, "pool1", "team2", nil, save(dual, nil))
-	c.Assert(saves, check.Equals, 0)
-
-	m.Owner(ctx, target("migrated"), allowed, "pool1", "team1", nil, save(dual, nil))
-	c.Assert(saves, check.Equals, 1)
-	m.Owner(ctx, target("done"), allowed, "pool1", "team1", dual, save(pruned, nil))
-	m.Owner(ctx, target("backend"), allowed, "pool1", "team1", &secret.Marker{Backend: "google", Pruned: true}, save(dual, nil))
-	c.Assert(saves, check.Equals, 1)
-	m.Owner(ctx, target("broken"), allowed, "pool1", "team1", nil, save(dual, errors.New("boom")))
-	c.Assert(saves, check.Equals, 2)
-	evt, err := event.NewInternal(ctx, &event.Opts{Target: target("locked"), InternalKind: "test", Allowed: allowed})
-	c.Assert(err, check.IsNil)
-	defer evt.Done(ctx, nil)
-	m.Owner(ctx, target("locked"), allowed, "pool1", "team1", nil, save(dual, nil))
-	c.Assert(saves, check.Equals, 2)
-	m.Owner(ctx, target("restored"), allowed, "pool1", "team1", pruned, save(dual, nil))
-	c.Assert(saves, check.Equals, 3)
-
-	c.Assert(buf.String(), check.Equals, `app migrated: migrated
-app backend: failed: the values are in the secret storage "google", but secrets:storage is "vault"
-app broken: failed: boom
-app locked: locked by another operation
-app restored: migrated
-`)
 	c.Assert([]int{m.Migrated, m.Skipped, m.Locked, m.Failed}, check.DeepEquals, []int{2, 1, 1, 2})
-	c.Assert(m.Pools, check.DeepEquals, map[string]*provision.SecretPoolCount{
+	c.Assert(m.Pools, check.DeepEquals, map[string]provision.SecretPoolCount{
 		"pool1": {Owners: 7, NotMigrated: 3, DualWrite: 3, Pruned: 1},
 		"pool2": {Owners: 1, NotMigrated: 1},
 	})
 
-	// the event of a migrated owner is closed, and it holds the error of a failed one
-	evts, err := event.List(ctx, &event.Filter{Target: target("broken")})
+	// the event of an owner is closed, and it holds the error of the save
+	evts, err := event.List(ctx, &event.Filter{Target: eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: "broken"}})
 	c.Assert(err, check.IsNil)
 	c.Assert(evts, check.HasLen, 1)
 	c.Assert(evts[0].Kind.Name, check.Equals, "secret storage migration")
 	c.Assert(evts[0].Running, check.Equals, false)
 	c.Assert(evts[0].Error, check.Equals, "boom")
+}
 
-	// empty filters select every owner, and a prune counts as pruned
+func (s *S) TestSecretMigrationMigratePrune(c *check.C) {
+	ctx := context.TODO()
 	config.Set("secrets:prune-mongodb", true)
 	defer config.Unset("secrets:prune-mongodb")
-	m, err = provision.NewSecretMigration("", "", io.Discard)
+	pruned := &secret.Marker{Pruned: true}
+	owner := func(name string, marker *secret.Marker) provision.SecretOwner {
+		return provision.SecretOwner{
+			Target:  eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: name},
+			Allowed: event.Allowed(permission.PermJobReadEvents),
+			Pool:    "pool2",
+			Team:    "team2",
+			Marker:  marker,
+			Save:    func(context.Context) (*secret.Marker, error) { return pruned, nil },
+		}
+	}
+	// the zero value selects every owner
+	var m provision.SecretMigration
+	saved, err := m.Migrate(ctx, owner("dual", &secret.Marker{}))
 	c.Assert(err, check.IsNil)
-	m.Owner(ctx, target("any"), allowed, "pool2", "team2", dual, save(pruned, nil))
-	m.Owner(ctx, target("pruned"), allowed, "pool2", "team2", pruned, save(dual, nil))
-	c.Assert(saves, check.Equals, 4)
-	c.Assert([]int{m.Migrated, m.Skipped}, check.DeepEquals, []int{1, 1})
-	c.Assert(m.Pools, check.DeepEquals, map[string]*provision.SecretPoolCount{"pool2": {Owners: 2, Pruned: 2}})
+	c.Assert(saved, check.Equals, true)
+	saved, err = m.Migrate(ctx, owner("pruned", pruned))
+	c.Assert(err, check.IsNil)
+	c.Assert(saved, check.Equals, false)
+	c.Assert([]int{m.Migrated, m.Skipped, m.Locked, m.Failed}, check.DeepEquals, []int{1, 1, 0, 0})
+	c.Assert(m.Pools, check.DeepEquals, map[string]provision.SecretPoolCount{"pool2": {Owners: 2, Pruned: 2}})
 }

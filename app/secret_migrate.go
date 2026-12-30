@@ -15,32 +15,34 @@ import (
 	"github.com/tsuru/tsuru/types/secret"
 )
 
-// MigrateSecretStorage saves again the envs of the apps that m selects. The
-// save moves their private values to where secrets:prune-mongodb asks.
-func MigrateSecretStorage(ctx context.Context, m *provision.SecretMigration) error {
+// SecretOwners returns every app, as the migrate-secret-storage migration
+// sees it.
+func SecretOwners(ctx context.Context) ([]provision.SecretOwner, error) {
 	apps, err := List(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, a := range apps {
-		target := eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: a.Name}
-		allowed := event.Allowed(permission.PermAppReadEvents, permission.Context(permTypes.CtxApp, a.Name))
-		m.Owner(ctx, target, allowed, a.Pool, a.TeamOwner, a.SecretStorage, func() (*secret.Marker, error) {
-			// the app can change before the lock, so load it again
-			app, err := GetByName(ctx, a.Name)
-			if err != nil {
-				return nil, err
-			}
-			if done, err := provision.SecretMigrationDone(app.SecretStorage); done || err != nil {
+	owners := make([]provision.SecretOwner, len(apps))
+	for i, a := range apps {
+		owners[i] = provision.SecretOwner{
+			Target:  eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: a.Name},
+			Allowed: event.Allowed(permission.PermAppReadEvents, permission.Context(permTypes.CtxApp, a.Name)),
+			Pool:    a.Pool,
+			Team:    a.TeamOwner,
+			Marker:  a.SecretStorage,
+			Save: func(ctx context.Context) (*secret.Marker, error) {
+				app, err := GetByName(ctx, a.Name)
+				if err != nil {
+					return nil, err
+				}
+				err = loadAppSecrets(ctx, app)
+				if err != nil {
+					return nil, err
+				}
+				err = saveAppEnvs(ctx, app)
 				return app.SecretStorage, err
-			}
-			err = loadAppSecrets(ctx, app)
-			if err != nil {
-				return nil, err
-			}
-			err = saveAppEnvs(ctx, app)
-			return app.SecretStorage, err
-		})
+			},
+		}
 	}
-	return nil
+	return owners, nil
 }

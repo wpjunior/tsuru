@@ -6,39 +6,38 @@ package job
 
 import (
 	"context"
-	"io"
 
 	"github.com/tsuru/config"
 	"github.com/tsuru/tsuru/provision"
 	bindTypes "github.com/tsuru/tsuru/types/bind"
+	eventTypes "github.com/tsuru/tsuru/types/event"
+	jobTypes "github.com/tsuru/tsuru/types/job"
 	"github.com/tsuru/tsuru/types/secret"
 	check "gopkg.in/check.v1"
 )
 
-func (s *S) TestMigrateSecretStorage(c *check.C) {
+func (s *S) TestSecretOwners(c *check.C) {
 	ctx := context.TODO()
 	j := s.newSecretStorageJob(c)
 	s.mockService.Secret.Disabled = true
 	err := SetEnvs(ctx, j, bindTypes.SetEnvArgs{Envs: []bindTypes.EnvVar{{Name: "PRIV", Value: "s3cret"}}})
 	c.Assert(err, check.IsNil)
-	c.Assert(s.getJob(c).SecretStorage, check.IsNil)
 	s.mockService.Secret.Disabled = false
-	run := func(pool, team string) *provision.SecretMigration {
-		m, err := provision.NewSecretMigration(pool, team, io.Discard)
-		c.Assert(err, check.IsNil)
-		c.Assert(MigrateSecretStorage(ctx, m), check.IsNil)
-		return m
-	}
-
-	m := run("other-pool", "")
-	c.Assert(m.Migrated, check.Equals, 0)
-	c.Assert(s.getJob(c).SecretStorage, check.IsNil)
-
 	config.Set("secrets:prune-mongodb", true)
 	defer config.Unset("secrets:prune-mongodb")
-	m = run(s.Pool, s.team.Name)
-	c.Assert(m.Migrated, check.Equals, 1)
-	c.Assert(m.Pools[s.Pool], check.DeepEquals, &provision.SecretPoolCount{Owners: 1, Pruned: 1})
+
+	owners, err := SecretOwners(ctx)
+	c.Assert(err, check.IsNil)
+	c.Assert(owners, check.HasLen, 1)
+	c.Assert(owners[0].Target, check.Equals, eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: "myjob"})
+	c.Assert(owners[0].Pool, check.Equals, s.Pool)
+	c.Assert(owners[0].Team, check.Equals, s.team.Name)
+	c.Assert(owners[0].Marker, check.IsNil)
+
+	var m provision.SecretMigration
+	saved, err := m.Migrate(ctx, owners[0])
+	c.Assert(err, check.IsNil)
+	c.Assert(saved, check.Equals, true)
 	j = s.getJob(c)
 	c.Assert(j.SecretStorage, check.DeepEquals, &secret.Marker{Pruned: true})
 	c.Assert(j.Spec.Envs[0].Value, check.Equals, "")
@@ -46,5 +45,12 @@ func (s *S) TestMigrateSecretStorage(c *check.C) {
 	c.Assert(err, check.IsNil)
 	c.Assert(values, check.DeepEquals, secret.Values{"PRIV": "s3cret"})
 
-	c.Assert(run("", "").Skipped, check.Equals, 1)
+	owners, err = SecretOwners(ctx)
+	c.Assert(err, check.IsNil)
+	c.Assert(owners[0].Marker, check.DeepEquals, j.SecretStorage)
+
+	// the save of a removed job fails
+	c.Assert((&jobService{}).RemoveJob(ctx, j), check.IsNil)
+	_, err = owners[0].Save(ctx)
+	c.Assert(err, check.Equals, jobTypes.ErrJobNotFound)
 }
