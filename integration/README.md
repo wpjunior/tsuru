@@ -34,6 +34,11 @@ A new flow goes in one of the groups of `shardFlows`, together with the flows
 providing what it needs. `make test-integration-shards` checks this and does not
 need a cluster.
 
+The last shard tests the Vault secret storage. For this shard only,
+`scripts/localkube-integration.sh` installs a Vault dev server, restarts tsurud
+with `secrets:storage: vault`, and sets `TSURU_INTEGRATION_vaultnamespace`. The
+vault flows require it, so other runs skip them.
+
 ## Environment Variables
 
 The following variables may be set to customize the integration testing, these are all prefixed with
@@ -45,6 +50,7 @@ TSURU_INTEGRATION_.
 - maxconcurrency - test concurrency
 - shard - group of flows to run, in the `<index>/<total>` format, for instance `1/3`
 - verbose - test verbosity
+- vaultnamespace - namespace of the Vault that tsurud uses, set by the script for the Vault shard
 - examplesdir - path to the platforms examples
 - platforms - List of platforms to test. Defaults to all platforms available on https://github.com/tsuru/platforms
 

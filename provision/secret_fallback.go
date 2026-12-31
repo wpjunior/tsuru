@@ -26,7 +26,7 @@ var secretFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
 }, []string{"kind"})
 
 // ResolveAppSecretsWithFallback is ResolveAppSecrets for the operations that
-// update the workload of an app. When Get on the secret storage fails, it
+// update the Deployment of an app. When Get on the secret storage fails, it
 // warns on w and returns a copy of the app with SecretStorage.Unresolved set.
 func ResolveAppSecretsWithFallback(ctx context.Context, app *appTypes.App, w io.Writer) (*appTypes.App, error) {
 	result, err := ResolveAppSecrets(ctx, app)

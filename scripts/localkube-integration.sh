@@ -19,12 +19,22 @@ readonly CLUSTER_PROVIDER=${CLUSTER_PROVIDER:-kind}
 readonly NAMESPACE=${NAMESPACE:-tsuru-system}
 
 readonly CHART_VERSION_TSURU_STACK=${CHART_VERSION_TSURU_STACK:-0.8.9}
+readonly CHART_VERSION_VAULT=${CHART_VERSION_VAULT:-0.35.0}
+
+# The shard of integration/shard_test.go whose tsurud keeps private variables in Vault
+readonly VAULT_SHARD=4/4
+readonly VAULT_NAMESPACE=vault
 
 function onerror() {
   set -e
   echo "TSURU API LOGS:"
   ${KUBECTL} logs -n ${NAMESPACE} deploy/tsuru-api || true
   echo
+  if [[ "${TSURU_INTEGRATION_shard:-}" == "${VAULT_SHARD}" ]]; then
+    echo "VAULT LOGS:"
+    ${KUBECTL} logs -n ${VAULT_NAMESPACE} vault-0 || true
+    echo
+  fi
   ${KUBECTL} get pods -A -o wide
   while read -r pod_namespace pod_name pod_phase pod_ready; do
     if [[ "${pod_phase}" == "Succeeded" ]] ||
@@ -97,6 +107,63 @@ install_kedacore() {
     --wait --timeout 5m
 }
 
+# install_vault installs a Vault dev server, which keeps everything in memory,
+# and restarts tsurud with the secret storage in it. It runs before the
+# port-forward, because a port-forward stays on the pod it started with.
+install_vault() {
+  trap onerror ERR
+
+  ${HELM} repo add --force-update hashicorp https://helm.releases.hashicorp.com
+
+  ${HELM} install vault hashicorp/vault --create-namespace \
+    --namespace ${VAULT_NAMESPACE} --version ${CHART_VERSION_VAULT} \
+    --set server.dev.enabled=true \
+    --set server.dev.devRootToken=root \
+    --set injector.enabled=false \
+    --wait --timeout 5m
+
+  local vault="${KUBECTL} exec -n ${VAULT_NAMESPACE} vault-0 -- env VAULT_TOKEN=root vault"
+  ${vault} auth enable kubernetes
+  # Vault runs in the cluster, so it reviews tokens with its own ServiceAccount
+  ${vault} write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
+  ${KUBECTL} exec -i -n ${VAULT_NAMESPACE} vault-0 -- env VAULT_TOKEN=root vault policy write tsurud - <scripts/vault-tsurud-policy.hcl
+  ${vault} write auth/kubernetes/role/tsurud \
+    bound_service_account_names=tsuru-api \
+    bound_service_account_namespaces=${NAMESPACE} \
+    policies=tsurud \
+    ttl=1h
+
+  # The chart writes a fixed list of keys to tsuru.conf, so secrets: is appended here
+  local conf
+  conf="$(${KUBECTL} get configmap -n ${NAMESPACE} tsuru-api-config -o jsonpath='{.data.tsuru\.conf}')"
+  conf="${conf}
+secrets:
+  storage: vault
+  prune-mongodb: false
+  vault:
+    address: http://vault.${VAULT_NAMESPACE}.svc:8200
+    path-prefix: tsuru
+    auth:
+      method: kubernetes
+      role: tsurud
+"
+  ${KUBECTL} create configmap tsuru-api-config -n ${NAMESPACE} \
+    --from-literal=tsuru.conf="${conf}" --dry-run=client -o yaml |
+    ${KUBECTL} apply -f -
+
+  # tsurud creates the secret storage only at startup
+  ${KUBECTL} rollout restart -n ${NAMESPACE} deploy/tsuru-api
+  ${KUBECTL} rollout status -n ${NAMESPACE} deploy/tsuru-api --timeout 5m
+
+  # tsurud tries the first login before it serves, see keepLoggedIn in secret/vault
+  if ${KUBECTL} logs -n ${NAMESPACE} deploy/tsuru-api | grep -F '[secret-storage]'; then
+    echo "tsurud is unable to use Vault. Aborting." >&2
+    false
+  fi
+
+  export TSURU_INTEGRATION_vaultnamespace=${VAULT_NAMESPACE}
+}
+
 build_tsuru_api_container_image() {
   ${DOCKER} build -t localhost/tsuru/tsuru-api:integration -f Dockerfile .
 
@@ -142,6 +209,9 @@ main() {
   fi
   install_tsuru_stack
   install_kedacore
+  if [[ "${TSURU_INTEGRATION_shard:-}" == "${VAULT_SHARD}" ]]; then
+    install_vault
+  fi
 
   # Both releases are installed with --wait, so everything should already be
   # ready here. This is a cheap backstop for objects the charts do not gate on,

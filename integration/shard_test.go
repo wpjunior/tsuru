@@ -58,6 +58,15 @@ var shardFlows = [][]ExecFlow{
 		multiversionRollbackTest(),
 		multiversionRollbackOverrideTest(),
 	},
+	// Only this shard installs Vault, see install_vault in
+	// scripts/localkube-integration.sh. The order matters, see vault_test.go.
+	{
+		vaultDualWrite(),
+		vaultPrune(),
+		vaultJob(),
+		vaultFallback(),
+		vaultRemoval(),
+	},
 }
 
 // selectFlows returns the flows to run for a shard in the "index/total" format,
@@ -85,8 +94,8 @@ func TestShards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// adminuser is not provided by any flow, it comes from the environment.
-		available := map[string]bool{"adminuser": true}
+		// These are not provided by any flow, they come from the environment.
+		available := map[string]bool{"adminuser": true, "vaultnamespace": true}
 		for position, flow := range flows {
 			needed := slices.Clone(flow.requires)
 			for _, source := range flow.matrix {
