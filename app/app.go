@@ -1586,52 +1586,21 @@ func saveAppServiceEnvs(ctx context.Context, app *appTypes.App, added []bindType
 // the private values of the app to the storage first, which also migrates the
 // app. The app must hold the values, see loadAppSecrets.
 func saveAppEnvField(ctx context.Context, app *appTypes.App, changed provision.EnvField, added []bindTypes.ServiceEnvVar) error {
-	set := mongoBSON.M{}
-	update := mongoBSON.M{"$set": set}
-	removeOld := func(context.Context) error { return nil }
-	rollback := func(context.Context) {}
-	both := false
-	if servicemanager.Secret.Enabled() {
-		wasPruned := app.SecretStorage != nil && app.SecretStorage.Pruned
-		var err error
-		removeOld, rollback, err = provision.StoreAppSecrets(ctx, app, changed, added)
-		if err != nil {
-			return err
-		}
-		set["secretstorage"] = app.SecretStorage
-		// Only a prune, or the way back from one, changes the other field.
-		// In any other case this copy of it can be out of date, so leave it.
-		both = wasPruned != app.SecretStorage.Pruned
-	} else if app.SecretStorage != nil {
-		// The storage was disabled after a dual write. The database is the
-		// source again and the copy in the storage is now out of date, so
-		// the app goes back to the state of an app that never migrated.
-		app.SecretStorage = nil
-		update["$unset"] = mongoBSON.M{"secretstorage": ""}
-	}
-	if both || changed == provision.EnvsField {
-		set["env"] = app.Env
-	}
-	if both || changed == provision.ServiceEnvsField {
-		set["serviceenvs"] = app.ServiceEnvs
-	}
 	collection, err := storagev2.AppsCollection()
 	if err != nil {
-		rollback(ctx)
 		return err
 	}
-	_, err = collection.UpdateOne(ctx, mongoBSON.M{"name": app.Name}, update)
-	if err != nil {
-		// the storage must not keep a value that the database refused
-		rollback(ctx)
-		return err
+	store := func() (func(context.Context) error, func(context.Context), error) {
+		return provision.StoreAppSecrets(ctx, app, changed, added)
 	}
-	// The envs are saved. An old variable left in the storage does no harm,
-	// and the next write removes it, so this error does not fail the write.
-	if err = removeOld(ctx); err != nil {
-		log.Errorf("[save-app-envs: %s] %s", app.Name, err)
-	}
-	return nil
+	return provision.SaveEnvFields(ctx, collection, app.Name, &app.SecretStorage, changed, store, func(set mongoBSON.M, envs, serviceEnvs bool) {
+		if envs {
+			set["env"] = app.Env
+		}
+		if serviceEnvs {
+			set["serviceenvs"] = app.ServiceEnvs
+		}
+	})
 }
 
 func validateEnvConflicts(app *appTypes.App, envNames []string) error {

@@ -650,52 +650,21 @@ func loadJobSecrets(ctx context.Context, job *jobTypes.Job) error {
 // values of the job to the storage first, which also migrates the job. The
 // job must hold the values, see loadJobSecrets.
 func saveJobEnvField(ctx context.Context, job *jobTypes.Job, changed provision.EnvField, added []bindTypes.ServiceEnvVar) error {
-	set := mongoBSON.M{}
-	update := mongoBSON.M{"$set": set}
-	removeOld := func(context.Context) error { return nil }
-	rollback := func(context.Context) {}
-	both := false
-	if servicemanager.Secret.Enabled() {
-		wasPruned := job.SecretStorage != nil && job.SecretStorage.Pruned
-		var err error
-		removeOld, rollback, err = provision.StoreJobSecrets(ctx, job, changed, added)
-		if err != nil {
-			return err
-		}
-		set["secretstorage"] = job.SecretStorage
-		// Only a prune, or the way back from one, changes the other field.
-		// In any other case this copy of it can be out of date, so leave it.
-		both = wasPruned != job.SecretStorage.Pruned
-	} else if job.SecretStorage != nil {
-		// The storage was disabled after a dual write. The database is the
-		// source again and the copy in the storage is now out of date, so
-		// the job goes back to the state of a job that never migrated.
-		job.SecretStorage = nil
-		update["$unset"] = mongoBSON.M{"secretstorage": ""}
-	}
-	if both || changed == provision.EnvsField {
-		set["spec.envs"] = job.Spec.Envs
-	}
-	if both || changed == provision.ServiceEnvsField {
-		set["spec.serviceenvs"] = job.Spec.ServiceEnvs
-	}
 	collection, err := storagev2.JobsCollection()
 	if err != nil {
-		rollback(ctx)
 		return err
 	}
-	_, err = collection.UpdateOne(ctx, mongoBSON.M{"name": job.Name}, update)
-	if err != nil {
-		// the storage must not keep a value that the database refused
-		rollback(ctx)
-		return err
+	store := func() (func(context.Context) error, func(context.Context), error) {
+		return provision.StoreJobSecrets(ctx, job, changed, added)
 	}
-	// The envs are saved. An old variable left in the storage does no harm,
-	// and the next write removes it, so this error does not fail the write.
-	if err = removeOld(ctx); err != nil {
-		log.Errorf("[save-job-envs: %s] %s", job.Name, err)
-	}
-	return nil
+	return provision.SaveEnvFields(ctx, collection, job.Name, &job.SecretStorage, changed, store, func(set mongoBSON.M, envs, serviceEnvs bool) {
+		if envs {
+			set["spec.envs"] = job.Spec.Envs
+		}
+		if serviceEnvs {
+			set["spec.serviceenvs"] = job.Spec.ServiceEnvs
+		}
+	})
 }
 
 func shouldUpdateJobProvision(job *jobTypes.Job) bool {
