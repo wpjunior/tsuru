@@ -33,7 +33,7 @@ var provisionJob = action.Action{
 		if err != nil {
 			return nil, err
 		}
-		err = prov.EnsureJob(ctx.Context, job)
+		err = prov.EnsureJob(ctx.Context, job, nil)
 		return nil, err
 	},
 	Backward: func(ctx action.BWContext) {

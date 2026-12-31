@@ -152,8 +152,9 @@ type JobProvisioner interface {
 	// JobUnits returns information about units related to a specific Job or CronJob
 	JobUnits(context.Context, *jobTypes.Job) ([]provTypes.Unit, error)
 
-	// EnsureJob creates/update a cronjob object in the cluster
-	EnsureJob(context.Context, *jobTypes.Job) error
+	// EnsureJob creates/update a cronjob object in the cluster. It writes
+	// warnings to w, which can be nil.
+	EnsureJob(ctx context.Context, job *jobTypes.Job, w io.Writer) error
 
 	DestroyJob(context.Context, *jobTypes.Job) error
 	TriggerCron(ctx context.Context, job *jobTypes.Job, pool string) error

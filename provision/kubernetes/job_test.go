@@ -5,6 +5,7 @@
 package kubernetes
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -98,7 +99,7 @@ func (s *S) TestProvisionerCreateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -260,7 +261,7 @@ func (s *S) TestProvisionerCreateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -316,7 +317,7 @@ func (s *S) TestProvisionerCreateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -368,7 +369,7 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 	}
 
 	// the storage does not have the values: nothing is written to the cluster
-	err := s.p.EnsureJob(ctx, j)
+	err := s.p.EnsureJob(ctx, j, nil)
 	require.ErrorContains(s.t, err, `private variable "PRIV" of job "myjob" is not in the secret storage`)
 	_, err = s.client.CoreV1().Secrets("default").Get(ctx, "tsuru-job-myjob", metav1.GetOptions{})
 	require.True(s.t, k8sErrors.IsNotFound(err))
@@ -377,7 +378,7 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 	require.NoError(s.t, err)
 	err = s.mockService.Secret.Put(ctx, "jobs/myjob/services/mysql/db1", secretTypes.Values{"DB_PASS": "one"})
 	require.NoError(s.t, err)
-	err = s.p.EnsureJob(ctx, j)
+	err = s.p.EnsureJob(ctx, j, nil)
 	require.NoError(s.t, err)
 	waitCron()
 	k8sSecret, err := s.client.CoreV1().Secrets("default").Get(ctx, "tsuru-job-myjob", metav1.GetOptions{})
@@ -388,7 +389,9 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 
 	// the storage fails: EnsureJob keeps the Secret in the cluster
 	s.mockService.Secret.GetErr = errors.New("vault is down")
-	require.NoError(s.t, s.p.EnsureJob(ctx, j))
+	var out bytes.Buffer
+	require.NoError(s.t, s.p.EnsureJob(ctx, j, &out))
+	require.Contains(s.t, out.String(), "WARNING: the secret storage is unavailable")
 	waitCron()
 	kept, err := s.client.CoreV1().Secrets("default").Get(ctx, "tsuru-job-myjob", metav1.GetOptions{})
 	require.NoError(s.t, err)
@@ -397,7 +400,7 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 	// does not change the CronJob
 	j.Spec.Envs = append(j.Spec.Envs, bindTypes.EnvVar{Name: "OTHER"})
 	j.Spec.Schedule = "0 0 * * *"
-	require.ErrorContains(s.t, s.p.EnsureJob(ctx, j), `the Secret "tsuru-job-myjob" has no value of the private variables OTHER`)
+	require.ErrorContains(s.t, s.p.EnsureJob(ctx, j, nil), `the Secret "tsuru-job-myjob" has no value of the private variables OTHER`)
 	withoutKey, err := s.client.BatchV1().CronJobs("default").Get(ctx, "myjob-1cec0fa1", metav1.GetOptions{})
 	require.NoError(s.t, err)
 	require.Equal(s.t, "* * * * *", withoutKey.Spec.Schedule)
@@ -408,7 +411,7 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 	err = s.client.CoreV1().Secrets("default").Delete(ctx, "tsuru-job-myjob", metav1.DeleteOptions{})
 	require.NoError(s.t, err)
 	j.Spec.Schedule = "0 0 * * *"
-	require.ErrorContains(s.t, s.p.EnsureJob(ctx, j), `the cluster has no Secret "tsuru-job-myjob" to keep`)
+	require.ErrorContains(s.t, s.p.EnsureJob(ctx, j, nil), `the cluster has no Secret "tsuru-job-myjob" to keep`)
 	_, err = s.client.CoreV1().Secrets("default").Get(ctx, "tsuru-job-myjob", metav1.GetOptions{})
 	require.True(s.t, k8sErrors.IsNotFound(err))
 	unchanged, err := s.client.BatchV1().CronJobs("default").Get(ctx, "myjob-1cec0fa1", metav1.GetOptions{})
@@ -420,7 +423,7 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 	// with disable-secrets the values go inline in the pod spec
 	s.clusterClient.CustomData[disableSecretsKey] = "true"
 	defer delete(s.clusterClient.CustomData, disableSecretsKey)
-	err = s.p.EnsureJob(ctx, j)
+	err = s.p.EnsureJob(ctx, j, nil)
 	require.NoError(s.t, err)
 	waitCron()
 	cron, err := s.client.BatchV1().CronJobs("default").Get(ctx, "myjob-1cec0fa1", metav1.GetOptions{})
@@ -431,7 +434,7 @@ func (s *S) TestProvisionerEnsureJobFromSecretStorage(c *check.C) {
 	}, cron.Spec.JobTemplate.Spec.Template.Spec.Containers[0].Env)
 	// and no Secret keeps them, so EnsureJob fails when the storage fails
 	s.mockService.Secret.GetErr = errors.New("vault is down")
-	require.ErrorIs(s.t, s.p.EnsureJob(ctx, j), errDisabledSecretsUnresolved)
+	require.ErrorIs(s.t, s.p.EnsureJob(ctx, j, nil), errDisabledSecretsUnresolved)
 }
 
 func (s *S) TestProvisionerUpdateCronJob(c *check.C) {
@@ -477,7 +480,7 @@ func (s *S) TestProvisionerUpdateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -514,7 +517,7 @@ func (s *S) TestProvisionerUpdateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &newCJ)
+				err := s.p.EnsureJob(context.TODO(), &newCJ, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -610,7 +613,7 @@ func (s *S) TestProvisionerUpdateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -628,7 +631,7 @@ func (s *S) TestProvisionerUpdateCronJob(c *check.C) {
 						},
 					},
 				}
-				err := s.p.EnsureJob(context.TODO(), &newCJ)
+				err := s.p.EnsureJob(context.TODO(), &newCJ, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -747,7 +750,7 @@ func (s *S) TestProvisionerDeleteCronjob(c *check.C) {
 		{
 			name: "simple delete cronjob",
 			setup: func() {
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -812,7 +815,7 @@ func (s *S) TestProvisionerTriggerCron(c *check.C) {
 		{
 			name: "simple trigger cronjob",
 			setup: func() {
-				err := s.p.EnsureJob(context.TODO(), &cj)
+				err := s.p.EnsureJob(context.TODO(), &cj, nil)
 				waitCron()
 				require.NoError(s.t, err)
 			},
@@ -959,7 +962,7 @@ func (s *S) TestProvisionerTriggerCronDuplicate(c *check.C) {
 	}
 
 	// Create the cronjob first
-	err := s.p.EnsureJob(context.TODO(), &cj)
+	err := s.p.EnsureJob(context.TODO(), &cj, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -1053,7 +1056,7 @@ func (s *S) TestScheduleChangeTriggersNameMigration(c *check.C) {
 		},
 	}
 
-	err := s.p.EnsureJob(context.TODO(), job)
+	err := s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -1065,7 +1068,7 @@ func (s *S) TestScheduleChangeTriggersNameMigration(c *check.C) {
 	require.Equal(s.t, "0 1 * * *", originalCronJob.Spec.Schedule)
 
 	job.Spec.Schedule = "0 2 * * *"
-	err = s.p.EnsureJob(context.TODO(), job)
+	err = s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -1132,7 +1135,7 @@ func (s *S) TestMixedOldAndNewJobsCoexisting(c *check.C) {
 		},
 	}
 
-	err = s.p.EnsureJob(context.TODO(), newJob)
+	err = s.p.EnsureJob(context.TODO(), newJob, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -1693,7 +1696,7 @@ func (s *S) TestKillJobUnit(c *check.C) {
 			Schedule: "* * * * *",
 		},
 	}
-	err := s.p.EnsureJob(context.TODO(), &cj)
+	err := s.p.EnsureJob(context.TODO(), &cj, nil)
 	defer func() {
 		j := jobTypes.Job{
 			Name: "myjob",
@@ -1735,7 +1738,7 @@ func (s *S) TestKillJobUnitUnknow(c *check.C) {
 			Schedule: "* * * * *",
 		},
 	}
-	err := s.p.EnsureJob(context.TODO(), &cj)
+	err := s.p.EnsureJob(context.TODO(), &cj, nil)
 	defer func() {
 		j := jobTypes.Job{
 			Name: "myjob",
@@ -1827,7 +1830,7 @@ func (s *S) TestKillJobUnitWithPodCleanup(c *check.C) {
 			Schedule: "* * * * *",
 		},
 	}
-	err := s.p.EnsureJob(context.TODO(), &cj)
+	err := s.p.EnsureJob(context.TODO(), &cj, nil)
 	defer func() {
 		j := jobTypes.Job{
 			Name: "myjob",
@@ -1942,7 +1945,7 @@ func (s *S) TestKillJobUnitWithPodCleanupForced(c *check.C) {
 			Schedule: "* * * * *",
 		},
 	}
-	err := s.p.EnsureJob(context.TODO(), &cj)
+	err := s.p.EnsureJob(context.TODO(), &cj, nil)
 	defer func() {
 		j := jobTypes.Job{
 			Name: "myjob",
@@ -2042,7 +2045,7 @@ func (s *S) TestScheduleChangeDeletesAllOldCronJobs(c *check.C) {
 		},
 	}
 
-	err := s.p.EnsureJob(context.TODO(), job)
+	err := s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -2053,7 +2056,7 @@ func (s *S) TestScheduleChangeDeletesAllOldCronJobs(c *check.C) {
 	require.Equal(s.t, "0 1 * * *", initialCronJob.Spec.Schedule)
 
 	job.Spec.Schedule = "0 2 * * *"
-	err = s.p.EnsureJob(context.TODO(), job)
+	err = s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -2067,7 +2070,7 @@ func (s *S) TestScheduleChangeDeletesAllOldCronJobs(c *check.C) {
 	require.True(s.t, k8sErrors.IsNotFound(err))
 
 	job.Spec.Schedule = "0 3 * * *"
-	err = s.p.EnsureJob(context.TODO(), job)
+	err = s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -2111,7 +2114,7 @@ func (s *S) TestMaxJobNameLengthWithHash(c *check.C) {
 		},
 	}
 
-	err := s.p.EnsureJob(context.TODO(), job)
+	err := s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 
@@ -2124,7 +2127,7 @@ func (s *S) TestMaxJobNameLengthWithHash(c *check.C) {
 	require.Equal(s.t, "0 1 * * *", cronJob.Spec.Schedule)
 
 	job.Spec.Schedule = "0 2 * * *"
-	err = s.p.EnsureJob(context.TODO(), job)
+	err = s.p.EnsureJob(context.TODO(), job, nil)
 	waitCron()
 	require.NoError(s.t, err)
 

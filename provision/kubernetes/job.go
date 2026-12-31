@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -398,13 +399,13 @@ func buildMetadata(ctx context.Context, job *jobTypes.Job) (map[string]string, m
 	return jobLabels, jobAnnotations
 }
 
-func (p *kubernetesProvisioner) EnsureJob(ctx context.Context, job *jobTypes.Job) error {
+func (p *kubernetesProvisioner) EnsureJob(ctx context.Context, job *jobTypes.Job, w io.Writer) error {
 	client, err := clusterForPool(ctx, job.Pool)
 	if err != nil {
 		return err
 	}
 	// read the secret storage once, before any change in the cluster
-	jobWithSecrets, err := provision.ResolveJobSecretsWithFallback(ctx, job, nil)
+	jobWithSecrets, err := provision.ResolveJobSecretsWithFallback(ctx, job, w)
 	if err != nil {
 		return err
 	}
