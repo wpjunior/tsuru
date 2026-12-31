@@ -121,6 +121,12 @@ install_vault() {
     --set server.dev.devRootToken=root \
     --set injector.enabled=false \
     --wait --timeout 5m
+  # helm does not wait for a StatefulSet whose update strategy is OnDelete, as in this chart
+  for _ in $(seq 60); do
+    ${KUBECTL} wait --for=condition=Ready -n ${VAULT_NAMESPACE} pod/vault-0 --timeout=5s && break
+    sleep 5
+  done
+  ${KUBECTL} wait --for=condition=Ready -n ${VAULT_NAMESPACE} pod/vault-0 --timeout=5s
 
   local vault="${KUBECTL} exec -n ${VAULT_NAMESPACE} vault-0 -- env VAULT_TOKEN=root vault"
   ${vault} auth enable kubernetes
