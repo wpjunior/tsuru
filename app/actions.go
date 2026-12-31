@@ -27,7 +27,6 @@ import (
 	"github.com/tsuru/tsuru/servicemanager"
 	appTypes "github.com/tsuru/tsuru/types/app"
 	authTypes "github.com/tsuru/tsuru/types/auth"
-	bindTypes "github.com/tsuru/tsuru/types/bind"
 	eventTypes "github.com/tsuru/tsuru/types/event"
 	permTypes "github.com/tsuru/tsuru/types/permission"
 	"github.com/tsuru/tsuru/types/quota"
@@ -171,45 +170,6 @@ func removeApp(ctx context.Context, app *appTypes.App) error {
 
 	collection.DeleteOne(ctx, mongoBSON.M{"name": app.Name})
 	return nil
-}
-
-// exportEnvironmentsAction exports tsuru's default environment variables in a
-// new app. It requires a pointer to an App instance as the first parameter.
-var exportEnvironmentsAction = action.Action{
-	Name: "export-environments",
-	Forward: func(ctx action.FWContext) (action.Result, error) {
-		app := ctx.Params[0].(*appTypes.App)
-		app, err := GetByName(ctx.Context, app.Name)
-		if err != nil {
-			return nil, err
-		}
-		envVars := []bindTypes.EnvVar{
-			{Name: "TSURU_APPNAME", Value: app.Name},
-			{Name: "TSURU_APPDIR", Value: appTypes.DefaultAppDir},
-		}
-
-		err = SetEnvs(ctx.Context, app, bindTypes.SetEnvArgs{
-			Envs:          envVars,
-			ShouldRestart: false,
-		})
-		if err != nil {
-			return nil, err
-		}
-		return app, nil
-	},
-	Backward: func(ctx action.BWContext) {
-		app := ctx.Params[0].(*appTypes.App)
-		app, err := GetByName(ctx.Context, app.Name)
-		if err == nil {
-			vars := []string{"TSURU_APPNAME", "TSURU_APPDIR"}
-
-			UnsetEnvs(ctx.Context, app, bindTypes.UnsetEnvArgs{
-				VariableNames: vars,
-				ShouldRestart: true,
-			})
-		}
-	},
-	MinParams: 1,
 }
 
 var provisionApp = action.Action{

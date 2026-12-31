@@ -19,7 +19,6 @@ import (
 	"github.com/tsuru/tsuru/provision/pool"
 	"github.com/tsuru/tsuru/provision/provisiontest"
 	appTypes "github.com/tsuru/tsuru/types/app"
-	bindTypes "github.com/tsuru/tsuru/types/bind"
 	eventTypes "github.com/tsuru/tsuru/types/event"
 	permTypes "github.com/tsuru/tsuru/types/permission"
 	provisionTypes "github.com/tsuru/tsuru/types/provision"
@@ -34,10 +33,6 @@ func (s *S) TestReserveUserAppName(c *check.C) {
 
 func (s *S) TestInsertAppName(c *check.C) {
 	c.Assert(insertApp.Name, check.Equals, "insert-app")
-}
-
-func (s *S) TestExportEnvironmentsName(c *check.C) {
-	c.Assert(exportEnvironmentsAction.Name, check.Equals, "export-environments")
 }
 
 func (s *S) TestProvisionAppName(c *check.C) {
@@ -155,57 +150,6 @@ func (s *S) TestInsertAppBackward(c *check.C) {
 
 func (s *S) TestInsertAppMinimumParams(c *check.C) {
 	c.Assert(insertApp.MinParams, check.Equals, 1)
-}
-
-func (s *S) TestExportEnvironmentsForward(c *check.C) {
-	expectedHost := "localhost"
-	config.Set("host", expectedHost)
-	app := appTypes.App{Name: "mist", Platform: "opeth", TeamOwner: s.team.Name}
-	err := CreateApp(context.TODO(), &app, s.user)
-	c.Assert(err, check.IsNil)
-	ctx := action.FWContext{Params: []any{&app}}
-	result, err := exportEnvironmentsAction.Forward(ctx)
-	c.Assert(err, check.IsNil)
-	c.Assert(result, check.FitsTypeOf, &app)
-	c.Assert(result.(*appTypes.App).Name, check.Equals, app.Name)
-	gotApp, err := GetByName(context.TODO(), app.Name)
-	c.Assert(err, check.IsNil)
-	appEnv := provision.EnvsForApp(gotApp)
-	c.Assert(appEnv["TSURU_APPNAME"].Value, check.Equals, app.Name)
-	c.Assert(appEnv["TSURU_APPNAME"].Public, check.Equals, true)
-	c.Assert(appEnv["TSURU_APPDir"].Value, check.Not(check.Equals), "/home/application/current")
-	c.Assert(appEnv["TSURU_APPDir"].Public, check.Equals, false)
-}
-
-func (s *S) TestExportEnvironmentsBackward(c *check.C) {
-	envNames := []string{
-		"TSURU_APPNAME",
-	}
-	app := appTypes.App{
-		Name:      "moon",
-		Platform:  "opeth",
-		Env:       make(map[string]bindTypes.EnvVar),
-		TeamOwner: s.team.Name,
-	}
-	for _, name := range envNames {
-		envVar := bindTypes.EnvVar{Name: name, Value: name, Public: false}
-		app.Env[name] = envVar
-	}
-	err := CreateApp(context.TODO(), &app, s.user)
-	c.Assert(err, check.IsNil)
-	ctx := action.BWContext{Params: []any{&app}}
-	exportEnvironmentsAction.Backward(ctx)
-	copy, err := GetByName(context.TODO(), app.Name)
-	c.Assert(err, check.IsNil)
-	for _, name := range envNames {
-		if _, ok := copy.Env[name]; ok {
-			c.Errorf("Variable %q should be unexported, but it's still exported.", name)
-		}
-	}
-}
-
-func (s *S) TestExportEnvironmentsMinParams(c *check.C) {
-	c.Assert(exportEnvironmentsAction.MinParams, check.Equals, 1)
 }
 
 func (s *S) TestProvisionAppForward(c *check.C) {

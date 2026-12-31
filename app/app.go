@@ -382,7 +382,6 @@ func CreateApp(ctx context.Context, app *appTypes.App, user *auth.User) error {
 		&reserveTeamApp,
 		&reserveUserApp,
 		&insertApp,
-		&exportEnvironmentsAction,
 		&provisionApp,
 		&bootstrapDeployApp,
 	}
