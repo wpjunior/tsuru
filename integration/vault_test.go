@@ -249,7 +249,7 @@ func vaultJob() ExecFlow {
 	}
 	flow.backward = func(c *check.C, env *Environment) {
 		// vaultRemoval deletes the job when the flows pass
-		T("job", "delete", vaultJobName).Run(env)
+		T("job", "delete", "-y", vaultJobName).Run(env)
 	}
 	return flow
 }
@@ -300,7 +300,7 @@ func vaultRemoval() ExecFlow {
 	flow.forward = func(c *check.C, env *Environment) {
 		res := T("app", "remove", "-y", "-a", vaultAppName).Run(env)
 		c.Assert(res, ResultOk)
-		res = T("job", "delete", vaultJobName).Run(env)
+		res = T("job", "delete", "-y", vaultJobName).Run(env)
 		c.Assert(res, ResultOk)
 		for _, secretPath := range []string{"apps/" + vaultAppName, "jobs/" + vaultJobName} {
 			c.Assert(vaultGet(c, env, secretPath), check.IsNil)
