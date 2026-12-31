@@ -1052,8 +1052,9 @@ func writeEnvVars(w http.ResponseWriter, a *appTypes.App, variables ...string) e
 	var result []bindTypes.EnvVar
 	w.Header().Set("Content-Type", "application/json")
 	if len(variables) > 0 {
+		envs := provision.EnvsForApp(a)
 		for _, variable := range variables {
-			if v, ok := a.Env[variable]; ok {
+			if v, ok := envs[variable]; ok {
 				result = append(result, v)
 			}
 		}

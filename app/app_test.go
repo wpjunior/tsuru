@@ -272,6 +272,16 @@ func (s *S) TestDeleteWithBoundVolumes(c *check.C) {
 	c.Assert(binds, check.IsNil)
 }
 
+// App creation does not depend on the secret storage.
+func (s *S) TestCreateAppWhenTheSecretStorageIsDown(c *check.C) {
+	s.mockService.Secret.Disabled = false
+	s.mockService.Secret.GetErr = stderrors.New("storage down")
+	s.mockService.Secret.PutErr = stderrors.New("storage down")
+	a := appTypes.App{Name: "myapp", TeamOwner: s.team.Name}
+	err := CreateApp(context.Background(), &a, s.user)
+	c.Assert(err, check.IsNil)
+}
+
 func (s *S) TestCreateApp(c *check.C) {
 	a := appTypes.App{
 		Name:      "appname",
@@ -1327,9 +1337,7 @@ func (s *S) TestSetEnvsSecretStorageDualWrite(c *check.C) {
 	values, err := s.mockService.Secret.Get(ctx, "apps/myapp")
 	c.Assert(err, check.IsNil)
 	c.Assert(values, check.DeepEquals, secret.Values{
-		"PRIV":          "s3cret",
-		"TSURU_APPNAME": "myapp",
-		"TSURU_APPDIR":  appTypes.DefaultAppDir,
+		"PRIV": "s3cret",
 	})
 	values, err = s.mockService.Secret.Get(ctx, "apps/myapp/services/service/instance")
 	c.Assert(err, check.IsNil)
@@ -1473,9 +1481,7 @@ func (s *S) TestSetEnvsSecretStoragePrune(c *check.C) {
 	values, err := s.mockService.Secret.Get(ctx, "apps/myapp")
 	c.Assert(err, check.IsNil)
 	c.Assert(values, check.DeepEquals, secret.Values{
-		"PRIV":          "s3cret",
-		"TSURU_APPNAME": "myapp",
-		"TSURU_APPDIR":  appTypes.DefaultAppDir,
+		"PRIV": "s3cret",
 	})
 	values, err = s.mockService.Secret.Get(ctx, "apps/myapp/services/service/instance")
 	c.Assert(err, check.IsNil)
@@ -1501,6 +1507,10 @@ func (s *S) TestSetEnvsSecretStorageDisabledAfterMigration(c *check.C) {
 	err := CreateApp(ctx, &a, s.user)
 	c.Assert(err, check.IsNil)
 	dbApp, err := GetByName(ctx, a.Name)
+	c.Assert(err, check.IsNil)
+	err = SetEnvs(ctx, dbApp, bindTypes.SetEnvArgs{Envs: []bindTypes.EnvVar{{Name: "PRIV", Value: "old"}}})
+	c.Assert(err, check.IsNil)
+	dbApp, err = GetByName(ctx, a.Name)
 	c.Assert(err, check.IsNil)
 	c.Assert(dbApp.SecretStorage, check.NotNil)
 
@@ -4274,10 +4284,7 @@ func (s *S) TestListUsesCachedRouterAddrs(c *check.C) {
 			Teams:       []string{"tsuruteam"},
 			TeamOwner:   "tsuruteam",
 			Owner:       "whydidifall@thewho.com",
-			Env: map[string]bindTypes.EnvVar{
-				"TSURU_APPNAME": {Name: "TSURU_APPNAME", Value: "app1"},
-				"TSURU_APPDIR":  {Name: "TSURU_APPDIR", Value: "/home/application/current"},
-			},
+			Env:         map[string]bindTypes.EnvVar{},
 			ServiceEnvs: []bindTypes.ServiceEnvVar{},
 			Plan: appTypes.Plan{
 				Name:    "default-plan",
@@ -4304,10 +4311,7 @@ func (s *S) TestListUsesCachedRouterAddrs(c *check.C) {
 			Teams:       []string{"tsuruteam"},
 			TeamOwner:   "tsuruteam",
 			Owner:       "whydidifall@thewho.com",
-			Env: map[string]bindTypes.EnvVar{
-				"TSURU_APPNAME": {Name: "TSURU_APPNAME", Value: "app2"},
-				"TSURU_APPDIR":  {Name: "TSURU_APPDIR", Value: "/home/application/current"},
-			},
+			Env:         map[string]bindTypes.EnvVar{},
 			ServiceEnvs: []bindTypes.ServiceEnvVar{},
 			Plan: appTypes.Plan{
 				Name:    "default-plan",
