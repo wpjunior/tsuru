@@ -51,6 +51,15 @@ func vaultGet(c *check.C, env *Environment, secretPath string) map[string]string
 	return kv.Data.Data
 }
 
+// assertVaultHas checks only the given keys, because tsuru also keeps its own
+// private variables, such as TSURU_APPNAME, at the path of an app.
+func assertVaultHas(c *check.C, env *Environment, secretPath string, want map[string]string) {
+	values := vaultGet(c, env, secretPath)
+	for name, value := range want {
+		c.Assert(values[name], check.Equals, value, check.Commentf("%s in vault at %s: %v", name, secretPath, values))
+	}
+}
+
 type mongoEnvVar struct {
 	Name   string
 	Value  string
@@ -164,7 +173,7 @@ func vaultDualWrite() ExecFlow {
 		res = T("env", "set", "-a", vaultAppName, "--private", "VAULT_FIRST="+value).Run(env)
 		c.Assert(res, ResultOk)
 
-		c.Assert(vaultGet(c, env, "apps/"+vaultAppName), check.DeepEquals, map[string]string{"VAULT_FIRST": value})
+		assertVaultHas(c, env, "apps/"+vaultAppName, map[string]string{"VAULT_FIRST": value})
 		doc := mongoFind(c, env, "apps", vaultAppName)
 		c.Assert(doc.envValue("VAULT_FIRST"), check.Equals, value)
 		c.Assert(doc.SecretStorage, check.NotNil)
@@ -193,7 +202,7 @@ func vaultPrune() ExecFlow {
 		res := T("env", "set", "-a", vaultAppName, "--private", "VAULT_SECOND="+second).Run(env)
 		c.Assert(res, ResultOk)
 
-		c.Assert(vaultGet(c, env, "apps/"+vaultAppName), check.DeepEquals, map[string]string{"VAULT_FIRST": first, "VAULT_SECOND": second})
+		assertVaultHas(c, env, "apps/"+vaultAppName, map[string]string{"VAULT_FIRST": first, "VAULT_SECOND": second})
 		doc := mongoFind(c, env, "apps", vaultAppName)
 		c.Assert(doc.envValue("VAULT_FIRST"), check.Equals, "")
 		c.Assert(doc.envValue("VAULT_SECOND"), check.Equals, "")
@@ -223,7 +232,7 @@ func vaultJob() ExecFlow {
 		res = T("env", "set", "-j", vaultJobName, "--private", "TEST_ENV=integration_test").Run(env)
 		c.Assert(res, ResultOk)
 
-		c.Assert(vaultGet(c, env, "jobs/"+vaultJobName), check.DeepEquals, map[string]string{"TEST_ENV": "integration_test"})
+		assertVaultHas(c, env, "jobs/"+vaultJobName, map[string]string{"TEST_ENV": "integration_test"})
 		doc := mongoFind(c, env, "jobs", vaultJobName)
 		c.Assert(doc.envValue("TEST_ENV"), check.Equals, "")
 		c.Assert(doc.SecretStorage, check.NotNil)
