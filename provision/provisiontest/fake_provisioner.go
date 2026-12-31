@@ -864,7 +864,7 @@ func (p *JobProvisioner) JobUnits(ctx context.Context, job *jobTypes.Job) ([]pro
 }
 
 // JobSchedule creates a cronjob object in the cluster
-func (p *JobProvisioner) EnsureJob(ctx context.Context, job *jobTypes.Job) error {
+func (p *JobProvisioner) EnsureJob(ctx context.Context, job *jobTypes.Job, w io.Writer) error {
 	p.mut.Lock()
 	defer p.mut.Unlock()
 	name := job.Name

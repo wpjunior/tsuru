@@ -423,7 +423,7 @@ func (*jobService) UpdateJobProv(ctx context.Context, job *jobTypes.Job) error {
 		return err
 	}
 
-	return prov.EnsureJob(ctx, job)
+	return prov.EnsureJob(ctx, job, nil)
 }
 
 // Trigger triggers an execution of either job or cronjob object
@@ -586,7 +586,7 @@ func SetEnvs(ctx context.Context, job *jobTypes.Job, setEnvs bindTypes.SetEnvArg
 	if err != nil {
 		return err
 	}
-	return prov.EnsureJob(ctx, job)
+	return prov.EnsureJob(ctx, job, nil)
 
 }
 
@@ -625,7 +625,7 @@ func UnsetEnvs(ctx context.Context, job *jobTypes.Job, unsetEnvs bindTypes.Unset
 	if err != nil {
 		return err
 	}
-	return prov.EnsureJob(ctx, job)
+	return prov.EnsureJob(ctx, job, nil)
 }
 
 func sortedEnvs(envs map[string]bindTypes.EnvVar) []bindTypes.EnvVar {

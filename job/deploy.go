@@ -51,5 +51,5 @@ func (*jobService) Deploy(ctx context.Context, opts jobTypes.DeployOptions, job 
 		return "", err
 	}
 
-	return imageDst, jobProv.EnsureJob(ctx, job)
+	return imageDst, jobProv.EnsureJob(ctx, job, output)
 }
