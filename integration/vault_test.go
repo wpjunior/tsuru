@@ -19,14 +19,15 @@ import (
 // The vault flows run only in the shard where scripts/localkube-integration.sh
 // installs Vault and sets TSURU_INTEGRATION_vaultnamespace. They run in order
 // and share one app and one job: the app gets a private variable in dual
-// write, the storage then prunes MongoDB, a job gets one in prune mode, Vault
-// takes the access of tsurud away for a fallback, and the removal of both
-// workloads deletes their paths.
+// write, the storage then prunes MongoDB, the app gets a bind and a job gets
+// a private variable in prune mode, Vault takes the access of tsurud away for
+// a fallback, and the removal of both workloads deletes their paths.
 
 const (
-	vaultAppName   = "vault-iapp"
-	vaultJobName   = "vault-ijob"
-	tsuruNamespace = "tsuru-system"
+	vaultAppName      = "vault-iapp"
+	vaultJobName      = "vault-ijob"
+	vaultInstanceName = "vault-bind"
+	tsuruNamespace    = "tsuru-system"
 )
 
 // vaultCmd runs the vault CLI in the Vault dev server with its root token.
@@ -69,8 +70,9 @@ type mongoEnvVar struct {
 // mongoWorkload holds the fields of an app or job document that the vault
 // flows check. encoding/json matches the lower case names of the database.
 type mongoWorkload struct {
-	Env  map[string]mongoEnvVar
-	Spec struct {
+	Env         map[string]mongoEnvVar
+	ServiceEnvs []mongoEnvVar
+	Spec        struct {
 		Envs []mongoEnvVar
 	}
 	SecretStorage *struct {
@@ -216,6 +218,46 @@ func vaultPrune() ExecFlow {
 	return flow
 }
 
+// vaultBindPath is the path in Vault of the private variables that the bind
+// of vaultBind exports to the app.
+func vaultBindPath(env *Environment) string {
+	return fmt.Sprintf("apps/%s/services/%s/%s", vaultAppName, env.Get("servicename"), vaultInstanceName)
+}
+
+func vaultBind() ExecFlow {
+	flow := ExecFlow{
+		requires: []string{"vaultnamespace", "vaultapp", "servicename", "team"},
+		provides: []string{"vaultbind"},
+	}
+	flow.forward = func(c *check.C, env *Environment) {
+		res := T("service", "instance", "add", "{{.servicename}}", vaultInstanceName, "-t", "{{.team}}").Run(env)
+		c.Assert(res, ResultOk)
+		res = T("service", "instance", "bind", "{{.servicename}}", vaultInstanceName, "-a", vaultAppName).Run(env)
+		c.Assert(res, ResultOk)
+
+		// the envs of a bind are private, see the Public field in service/actions.go
+		assertVaultHas(c, env, vaultBindPath(env), map[string]string{"INTEGRATION_ENV": "TRUE"})
+		doc := mongoFind(c, env, "apps", vaultAppName)
+		var found bool
+		for _, e := range doc.ServiceEnvs {
+			if e.Name == "INTEGRATION_ENV" {
+				found = true
+				c.Assert(e.Value, check.Equals, "", check.Commentf("the value of a bind is in MongoDB in prune mode"))
+			}
+		}
+		c.Assert(found, check.Equals, true, check.Commentf("no INTEGRATION_ENV in the service envs of the app: %+v", doc.ServiceEnvs))
+		waitUnitsEnv(c, env, vaultAppName, map[string]string{"INTEGRATION_ENV": "TRUE"})
+
+		env.Set("vaultbind", vaultInstanceName)
+	}
+	flow.backward = func(c *check.C, env *Environment) {
+		// serviceCreate cannot destroy the service while the instance exists
+		res := T("service", "instance", "remove", "{{.servicename}}", vaultInstanceName, "-f", "-y").Run(env)
+		c.Check(res, ResultOk)
+	}
+	return flow
+}
+
 func vaultJob() ExecFlow {
 	flow := ExecFlow{
 		requires: []string{"vaultnamespace", "team", "poolnames"},
@@ -256,10 +298,10 @@ func vaultJob() ExecFlow {
 
 func vaultFallback() ExecFlow {
 	flow := ExecFlow{
-		requires: []string{"vaultnamespace", "vaultapp"},
+		requires: []string{"vaultnamespace", "vaultapp", "vaultbind"},
 	}
 	flow.forward = func(c *check.C, env *Environment) {
-		values := map[string]string{"VAULT_FIRST": env.Get("vaultfirst"), "VAULT_SECOND": env.Get("vaultsecond")}
+		values := map[string]string{"VAULT_FIRST": env.Get("vaultfirst"), "VAULT_SECOND": env.Get("vaultsecond"), "INTEGRATION_ENV": "TRUE"}
 		policy, err := os.ReadFile(path.Join("..", "scripts", "vault-tsurud-policy.hcl"))
 		c.Assert(err, check.IsNil)
 		// Vault reads the policy on each request, so this blocks the token tsurud already has
@@ -295,14 +337,15 @@ func vaultFallback() ExecFlow {
 
 func vaultRemoval() ExecFlow {
 	flow := ExecFlow{
-		requires: []string{"vaultnamespace", "vaultapp", "vaultjob"},
+		requires: []string{"vaultnamespace", "vaultapp", "vaultbind", "vaultjob"},
 	}
 	flow.forward = func(c *check.C, env *Environment) {
 		res := T("app", "remove", "-y", "-a", vaultAppName).Run(env)
 		c.Assert(res, ResultOk)
 		res = T("job", "delete", "-y", vaultJobName).Run(env)
 		c.Assert(res, ResultOk)
-		for _, secretPath := range []string{"apps/" + vaultAppName, "jobs/" + vaultJobName} {
+		// the removal of the app also deletes the path of its bind
+		for _, secretPath := range []string{"apps/" + vaultAppName, vaultBindPath(env), "jobs/" + vaultJobName} {
 			c.Assert(vaultGet(c, env, secretPath), check.IsNil)
 			// Delete removes the metadata, so no version of the path is left
 			res = vaultCmd("kv", "metadata", "get", "secret/tsuru/"+secretPath).Run(env)

@@ -63,6 +63,9 @@ var shardFlows = [][]ExecFlow{
 	{
 		vaultDualWrite(),
 		vaultPrune(),
+		serviceImageSetup(),
+		serviceCreate(),
+		vaultBind(),
 		vaultJob(),
 		vaultFallback(),
 		vaultRemoval(),
