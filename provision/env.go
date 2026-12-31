@@ -21,6 +21,8 @@ import (
 	bindTypes "github.com/tsuru/tsuru/types/bind"
 	jobTypes "github.com/tsuru/tsuru/types/job"
 	"github.com/tsuru/tsuru/types/secret"
+	mongoBSON "go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 func WebProcessDefaultPort() string {
@@ -481,4 +483,49 @@ func DefaultWebPortEnvs() []bindTypes.EnvVar {
 		{Name: "port", Value: port, Public: true},
 		{Name: "PORT", Value: port, Public: true},
 	}
+}
+
+// SaveEnvFields saves the envs of an app or a job, named name in collection.
+// changed is the field that the caller changed. With the secret storage
+// enabled, store writes the private values of the owner to the storage first,
+// which also migrates the owner and sets *marker. fields adds to set the BSON
+// fields of the envs and of the service envs that the update writes.
+func SaveEnvFields(ctx context.Context, collection *mongo.Collection, name string, marker **secret.Marker, changed EnvField, store func() (removeOld func(context.Context) error, rollback func(context.Context), err error), fields func(set mongoBSON.M, envs, serviceEnvs bool)) error {
+	set := mongoBSON.M{}
+	update := mongoBSON.M{"$set": set}
+	removeOld := func(context.Context) error { return nil }
+	rollback := func(context.Context) {}
+	both := false
+	if servicemanager.Secret.Enabled() {
+		wasPruned := *marker != nil && (*marker).Pruned
+		var err error
+		removeOld, rollback, err = store()
+		if err != nil {
+			return err
+		}
+		set["secretstorage"] = *marker
+		// Only a prune, or the way back from one, changes the other field.
+		// In any other case this copy of it can be out of date, so leave it.
+		both = wasPruned != (*marker).Pruned
+	} else if *marker != nil {
+		// The storage was disabled after a dual write. The database is the
+		// source again and the copy in the storage is now out of date, so
+		// the owner goes back to the state of an owner that never migrated.
+		*marker = nil
+		update["$unset"] = mongoBSON.M{"secretstorage": ""}
+	}
+	fields(set, both || changed == EnvsField, both || changed == ServiceEnvsField)
+	_, err := collection.UpdateOne(ctx, mongoBSON.M{"name": name}, update)
+	if err != nil {
+		// the storage must not keep a value that the database refused
+		rollback(ctx)
+		return err
+	}
+	// The envs are saved. An old variable left in the storage does no harm,
+	// and the next write removes it, so this error does not fail the write.
+	if err = removeOld(ctx); err != nil {
+		// the collection is "apps" or "jobs", the same as the kind of the owner
+		log.Errorf("[save-%s-envs: %s] %s", secretKind(collection.Name()).singular(), name, err)
+	}
+	return nil
 }
