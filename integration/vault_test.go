@@ -277,12 +277,16 @@ func vaultFallback() ExecFlow {
 		// a failed assert must not leave tsurud without access for the next flow
 		defer restore()
 
-		res = deployVaultApp(c, env)
+		// a restart updates the Deployment without a build, and only the build
+		// reads the storage without the fallback, because it needs the values
+		res = T("app", "restart", "-a", vaultAppName).Run(env)
+		c.Assert(res, ResultOk)
 		c.Assert(res.Stdout.String(), check.Matches, "(?s).*WARNING: the secret storage is unavailable.*")
 		waitUnitsEnv(c, env, vaultAppName, values)
 
 		restore()
-		res = deployVaultApp(c, env)
+		res = T("app", "restart", "-a", vaultAppName).Run(env)
+		c.Assert(res, ResultOk)
 		c.Assert(res.Stdout.String(), check.Not(check.Matches), "(?s).*WARNING: the secret storage is unavailable.*")
 		waitUnitsEnv(c, env, vaultAppName, values)
 	}
