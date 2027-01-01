@@ -20,7 +20,7 @@ func multiversionRoutableStopStartTest() ExecFlow {
 			"pool": "poolnames",
 		},
 		parallel: false, // Run sequentially to avoid conflicts
-		requires: []string{"team", "poolnames", "installedplatforms"},
+		requires: []string{"team", "poolnames", "installedplatforms", "ingressrouter"},
 	}
 	flow.forward = func(c *check.C, env *Environment) {
 		cwd, err := os.Getwd()
@@ -30,7 +30,7 @@ func multiversionRoutableStopStartTest() ExecFlow {
 		appName := slugifyName(fmt.Sprintf("mv-start-stop-%s", env.Get("pool")))
 
 		// Create the test application
-		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
+		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 
 		// Map to track image -> hash relationship

@@ -59,4 +59,11 @@ TSURU_INTEGRATION_.
 - installedplatforms
 - serviceimage
 - servicename
+- ingressrouter - the router of the apps. Without it, the suite adds a `kubernetes-ingress` router named `contour` for the Contour that `scripts/localkube-integration.sh` installs.
+
+## Routers
+
+The apps use a `kubernetes-ingress` router with Contour. `scripts/localkube-integration.sh` does not install ingress-nginx, and no app uses the kubernetes-router of the tsuru-stack chart.
+
+The `kubernetes-loadbalancer` test needs an IP for a LoadBalancer Service. The script runs `minikube tunnel` to get one, but it has nothing like it for kind. So with `CLUSTER_PROVIDER=kind`, that test fails.
 

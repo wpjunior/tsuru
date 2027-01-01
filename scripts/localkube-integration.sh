@@ -19,6 +19,8 @@ readonly CLUSTER_PROVIDER=${CLUSTER_PROVIDER:-kind}
 readonly NAMESPACE=${NAMESPACE:-tsuru-system}
 
 readonly CHART_VERSION_TSURU_STACK=${CHART_VERSION_TSURU_STACK:-0.8.9}
+readonly CHART_VERSION_CONTOUR=${CHART_VERSION_CONTOUR:-0.10.0}
+readonly CONTOUR_NAMESPACE=${CONTOUR_NAMESPACE:-projectcontour}
 
 function onerror() {
   set -e
@@ -42,7 +44,7 @@ function onerror() {
   echo
   ${KUBECTL} get services -A -o wide
   [[ -n ${tsuru_api_port_forward_pid} ]] && kill ${tsuru_api_port_forward_pid}
-  [[ -n ${nginx_ingress_port_forward_pid} ]] && kill ${nginx_ingress_port_forward_pid}
+  [[ -n ${ingress_port_forward_pid} ]] && kill ${ingress_port_forward_pid}
   [[ -n ${minikube_tunnel_pid} ]] && kill ${minikube_tunnel_pid}
   set +e
   exit 1
@@ -77,8 +79,13 @@ install_tsuru_stack() {
 
   ${HELM} repo add --force-update tsuru https://tsuru.github.io/charts
 
+  # The apps use the kubernetes-ingress router with Contour, so the stack
+  # does not install ingress-nginx. The chart cannot disable kubernetes-router,
+  # so its pod and the "ingress-router" router stay, but no app uses them until
+  # kubernetes-router comes back with Gateway API support.
   ${HELM} install --create-namespace \
     --namespace ${NAMESPACE} --version ${CHART_VERSION_TSURU_STACK} \
+    --set ingress-nginx.enabled=false \
     --set tsuru-api.image.repository=localhost/tsuru/tsuru-api \
     --set tsuru-api.image.tag=integration \
     --set tsuru-api.image.pullPolicy=Never \
@@ -86,6 +93,50 @@ install_tsuru_stack() {
     --set tsuru-api.tsuruConfig.debug=true \
     --wait --timeout 10m \
     tsuru tsuru/tsuru-stack
+}
+
+install_contour() {
+  trap onerror ERR
+
+  ${HELM} repo add --force-update contour https://projectcontour.github.io/helm-charts/
+
+  ${HELM} install contour contour/contour --create-namespace \
+    --namespace ${CONTOUR_NAMESPACE} --version ${CHART_VERSION_CONTOUR} \
+    --wait --timeout 10m
+}
+
+# The tsuru-api chart has no Ingress rules, and the kubernetes-ingress router
+# uses the credentials of tsuru-api. The rules are the Ingress rules of
+# router/kubernetes/README.md.
+grant_ingress_permissions() {
+  trap onerror ERR
+
+  local service_account
+  service_account=$(${KUBECTL} -n ${NAMESPACE} get deploy/tsuru-api -o jsonpath='{.spec.template.spec.serviceAccountName}')
+
+  ${KUBECTL} apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tsuru-api-kubernetes-ingress-router
+rules:
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingresses"]
+  verbs: ["get", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tsuru-api-kubernetes-ingress-router
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tsuru-api-kubernetes-ingress-router
+subjects:
+- kind: ServiceAccount
+  name: ${service_account:-default}
+  namespace: ${NAMESPACE}
+EOF
 }
 
 install_kedacore() {
@@ -141,7 +192,9 @@ main() {
     minikube_tunnel_pid=${!}
   fi
   install_tsuru_stack
+  install_contour
   install_kedacore
+  grant_ingress_permissions
 
   # Both releases are installed with --wait, so everything should already be
   # ready here. This is a cheap backstop for objects the charts do not gate on,
@@ -153,9 +206,11 @@ main() {
   DEBUG="" ${KUBECTL} -n ${NAMESPACE} port-forward svc/tsuru-api ${local_tsuru_api_port}:80 --address=127.0.0.1 &
   tsuru_api_port_forward_pid=${!}
 
-  local_nginx_ingress_port=8890
-  DEBUG="" ${KUBECTL} -n ${NAMESPACE} port-forward svc/tsuru-ingress-nginx-controller ${local_nginx_ingress_port}:80 --address=127.0.0.1 &
-  nginx_ingress_port_forward_pid=${!}
+  # The kubernetes-ingress router of the suite returns
+  # <app>.cloud.127.0.0.1.nip.io:8890 as the app address.
+  local_ingress_port=8890
+  DEBUG="" ${KUBECTL} -n ${CONTOUR_NAMESPACE} port-forward svc/contour-envoy ${local_ingress_port}:80 --address=127.0.0.1 &
+  ingress_port_forward_pid=${!}
 
   set_initial_admin_password
 
@@ -168,7 +223,7 @@ main() {
   PATH=$PATH:$PWD/bin make test-ci-integration
 
   [[ -n ${tsuru_api_port_forward_pid} ]] && kill ${tsuru_api_port_forward_pid}
-  [[ -n ${nginx_ingress_port_forward_pid} ]] && kill ${nginx_ingress_port_forward_pid}
+  [[ -n ${ingress_port_forward_pid} ]] && kill ${ingress_port_forward_pid}
   [[ -n ${minikube_tunnel_pid} ]] && kill ${minikube_tunnel_pid}
 }
 

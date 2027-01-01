@@ -154,12 +154,13 @@ func exampleApps() ExecFlow {
 			"pool": "poolnames",
 			"plat": "installedplatforms",
 		},
+		requires: []string{"ingressrouter"},
 		parallel: true,
 		provides: []string{"appnames"},
 	}
 	flow.forward = func(c *check.C, env *Environment) {
 		appName := fmt.Sprintf("%s-%s-iapp", env.Get("plat"), env.Get("pool"))
-		res := T("app", "create", appName, "{{.plat}}", "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
+		res := T("app", "create", appName, "{{.plat}}", "-t", "{{.team}}", "-o", "{{.pool}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 		appInfo := getAppInfo(c, appName, env)
 		lang := strings.ReplaceAll(appInfo.Platform, "-iplat", "")
@@ -252,7 +253,7 @@ func deployWithAutoscale() ExecFlow {
 		matrix: map[string]string{
 			"pool": "poolnames",
 		},
-		requires: []string{"team", "poolnames"},
+		requires: []string{"team", "poolnames", "ingressrouter"},
 	}
 	flow.forward = func(c *check.C, env *Environment) {
 		cwd, err := os.Getwd()
@@ -261,7 +262,7 @@ func deployWithAutoscale() ExecFlow {
 		appDir := path.Join(cwd, "fixtures", "multiversion-python-app")
 		appName := slugifyName(fmt.Sprintf("deploy-with-autoscale-%s", env.Get("pool")))
 
-		res := T("app", "create", appName, "python-iplat", "-o", "{{.pool}}", "-t", "{{.team}}").Run(env)
+		res := T("app", "create", appName, "python-iplat", "-o", "{{.pool}}", "-t", "{{.team}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 
 		imageToHash := make(map[string]string)
@@ -322,6 +323,7 @@ func appVersions() ExecFlow {
 		matrix: map[string]string{
 			"pool": "poolnames",
 		},
+		requires: []string{"ingressrouter"},
 		parallel: true,
 	}
 	flow.forward = func(c *check.C, env *Environment) {
@@ -330,7 +332,7 @@ func appVersions() ExecFlow {
 
 		appDir := path.Join(cwd, "fixtures", "versions-app")
 		appName := slugifyName(fmt.Sprintf("versions-%s-iapp", env.Get("pool")))
-		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
+		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 
 		appInfo := new(appTypes.AppInfo)
@@ -439,7 +441,7 @@ func appVersions() ExecFlow {
 
 func testApps() ExecFlow {
 	flow := ExecFlow{
-		requires: []string{"testcases", "testcasesdir"},
+		requires: []string{"testcases", "testcasesdir", "ingressrouter"},
 		matrix: map[string]string{
 			"pool": "poolnames",
 			"case": "testcases",
@@ -451,7 +453,7 @@ func testApps() ExecFlow {
 		plat, err := os.ReadFile(platformPath)
 		c.Assert(err, check.IsNil)
 		appName := fmt.Sprintf("%s-%s-iapp", env.Get("case"), env.Get("pool"))
-		res := T("app", "create", appName, string(plat)+"-iplat", "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
+		res := T("app", "create", appName, string(plat)+"-iplat", "-t", "{{.team}}", "-o", "{{.pool}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 		res = T("app", "info", "-a", appName).Run(env)
 		c.Assert(res, ResultOk)
@@ -569,12 +571,12 @@ func serviceImageSetup() ExecFlow {
 func serviceCreate() ExecFlow {
 	flow := ExecFlow{
 		provides: []string{"servicename"},
-		requires: []string{"poolnames", "installedplatforms", "serviceimage"},
+		requires: []string{"poolnames", "installedplatforms", "serviceimage", "ingressrouter"},
 		matrix:   map[string]string{"pool": "poolnames"},
 	}
 	appName := "{{.pool}}-integration-service-app"
 	flow.forward = func(c *check.C, env *Environment) {
-		res := T("app", "create", appName, env.Get("installedplatforms"), "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
+		res := T("app", "create", appName, env.Get("installedplatforms"), "-t", "{{.team}}", "-o", "{{.pool}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 		res = T("app", "info", "-a", appName).Run(env)
 		c.Assert(res, ResultOk)

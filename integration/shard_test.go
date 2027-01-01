@@ -21,6 +21,7 @@ var setupFlows = []ExecFlow{
 	teamTest(),
 	poolAdd(),
 	platformAdd(),
+	kubernetesIngressRouterAdd(),
 }
 
 // shardFlows groups the flows that CI runs in separate jobs. A flow and the
@@ -53,6 +54,7 @@ var shardFlows = [][]ExecFlow{
 		appVersions(),
 		multiversionRoutableStopStartTest(),
 		swapAutoScaleTest(),
+		kubernetesRouters(),
 	},
 	{
 		multiversionRollbackTest(),
