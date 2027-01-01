@@ -159,7 +159,7 @@ func serviceFineGrainedPermissionsFlow() ExecFlow {
 
 func serviceFineGrainedPermissionsSharedActionsFlow() ExecFlow {
 	flow := ExecFlow{
-		requires: []string{"poolnames", "installedplatforms", "serviceimage", "team", "adminuser"},
+		requires: []string{"poolnames", "installedplatforms", "serviceimage", "team", "adminuser", "ingressrouter"},
 	}
 
 	flow.forward = func(c *check.C, env *Environment) {
@@ -308,7 +308,7 @@ func serviceFineGrainedPermissionsSharedActionsFlow() ExecFlow {
 func createServiceFromManifestTemplate(c *check.C, env *Environment, serviceName, pool string) string {
 	appName := "integration-fg-" + serviceName
 
-	res := T("app", "create", appName, "{{.installedplatforms}}", "-t", "{{.team}}", "-o", pool).Run(env)
+	res := T("app", "create", appName, "{{.installedplatforms}}", "-t", "{{.team}}", "-o", pool, "--router", "{{.ingressrouter}}").Run(env)
 	c.Assert(res, ResultOk)
 	res = T("app", "info", "-a", appName).Run(env)
 	c.Assert(res, ResultOk)

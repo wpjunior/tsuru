@@ -36,7 +36,7 @@ func multiversionRollbackTest() ExecFlow {
 			"pool": "poolnames",
 		},
 		parallel: false, // Run sequentially to avoid conflicts
-		requires: []string{"team", "poolnames", "installedplatforms"},
+		requires: []string{"team", "poolnames", "installedplatforms", "ingressrouter"},
 	}
 
 	flow.forward = func(c *check.C, env *Environment) {
@@ -47,7 +47,7 @@ func multiversionRollbackTest() ExecFlow {
 		appName := slugifyName(fmt.Sprintf("mv-rollback-%s", env.Get("pool")))
 
 		// Create the test application
-		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
+		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}", "--router", "{{.ingressrouter}}").Run(env)
 		c.Assert(res, ResultOk)
 
 		// Map to track image -> hash relationship

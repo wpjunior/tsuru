@@ -43,6 +43,10 @@ func (s *dynamicRouterService) Update(ctx context.Context, dr routerTypes.Dynami
 		return err
 	}
 
+	// A router created without config is stored with a nil map.
+	if existing.Config == nil {
+		existing.Config = map[string]any{}
+	}
 	for k, v := range dr.Config {
 		if v == nil {
 			delete(existing.Config, k)

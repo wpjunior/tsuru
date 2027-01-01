@@ -87,3 +87,28 @@ func (s *S) TestDynamicRouterServiceUpdate(c *check.C) {
 		},
 	})
 }
+
+func (s *S) TestDynamicRouterServiceUpdateWithoutConfig(c *check.C) {
+	svc, err := DynamicRouterService()
+	c.Assert(err, check.IsNil)
+	Register("myrouter", func(name string, config ConfigGetter) (Router, error) {
+		return nil, nil
+	})
+	err = svc.Create(ctx, router.DynamicRouter{
+		Name: "mine",
+		Type: "myrouter",
+	})
+	c.Assert(err, check.IsNil)
+	err = svc.Update(ctx, router.DynamicRouter{
+		Name:   "mine",
+		Config: map[string]any{"a": "b"},
+	})
+	c.Assert(err, check.IsNil)
+	dbDR, err := svc.Get(ctx, "mine")
+	c.Assert(err, check.IsNil)
+	c.Assert(dbDR, check.DeepEquals, &router.DynamicRouter{
+		Name:   "mine",
+		Type:   "myrouter",
+		Config: map[string]any{"a": "b"},
+	})
+}
