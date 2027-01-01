@@ -21,6 +21,10 @@ readonly NAMESPACE=${NAMESPACE:-tsuru-system}
 readonly CHART_VERSION_TSURU_STACK=${CHART_VERSION_TSURU_STACK:-0.8.9}
 readonly CHART_VERSION_CONTOUR=${CHART_VERSION_CONTOUR:-0.10.0}
 readonly CONTOUR_NAMESPACE=${CONTOUR_NAMESPACE:-projectcontour}
+# kubernetes-router 0.26.1 uses Gateway API v1.5.1, and it needs the v1
+# ListenerSet CRD, which only v1.5 or later has.
+readonly GATEWAY_API_VERSION=${GATEWAY_API_VERSION:-v1.5.1}
+readonly KUBERNETES_ROUTER_IMAGE_TAG=${KUBERNETES_ROUTER_IMAGE_TAG:-0.26.1}
 
 function onerror() {
   set -e
@@ -80,12 +84,14 @@ install_tsuru_stack() {
   ${HELM} repo add --force-update tsuru https://tsuru.github.io/charts
 
   # The apps use the kubernetes-ingress router with Contour, so the stack
-  # does not install ingress-nginx. The chart cannot disable kubernetes-router,
-  # so its pod and the "ingress-router" router stay, but no app uses them until
-  # kubernetes-router comes back with Gateway API support.
+  # does not install ingress-nginx, and no app uses the "ingress-router"
+  # router. The gateway-api mode of kubernetes-router needs the image 0.26.0
+  # or later, and the chart of this stack ships 0.25.2.
   ${HELM} install --create-namespace \
     --namespace ${NAMESPACE} --version ${CHART_VERSION_TSURU_STACK} \
     --set ingress-nginx.enabled=false \
+    --set kubernetes-router.image.tag=${KUBERNETES_ROUTER_IMAGE_TAG} \
+    --set 'kubernetes-router.controllerModes={ingress-nginx,gateway-api}' \
     --set tsuru-api.image.repository=localhost/tsuru/tsuru-api \
     --set tsuru-api.image.tag=integration \
     --set tsuru-api.image.pullPolicy=Never \
@@ -100,9 +106,56 @@ install_contour() {
 
   ${HELM} repo add --force-update contour https://projectcontour.github.io/helm-charts/
 
+  # Contour serves the Ingress objects and the static Gateway "contour".
+  # Contour 1.34 stops if a CRD of its Gateway API features is missing, and the
+  # standard channel of Gateway API has no TLSRoute, TCPRoute, or
+  # BackendTLSPolicy of the versions that it reads.
   ${HELM} install contour contour/contour --create-namespace \
     --namespace ${CONTOUR_NAMESPACE} --version ${CHART_VERSION_CONTOUR} \
-    --wait --timeout 10m
+    --wait --timeout 10m \
+    -f - <<EOF
+configInline:
+  gateway:
+    gatewayRef:
+      name: contour
+      namespace: ${CONTOUR_NAMESPACE}
+contour:
+  extraArgs:
+  - --disable-feature=tlsroutes
+  - --disable-feature=tcproutes
+  - --disable-feature=backendtlspolicies
+EOF
+
+  ${KUBECTL} apply -f - <<EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: contour
+spec:
+  controllerName: projectcontour.io/gateway-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: contour
+  namespace: ${CONTOUR_NAMESPACE}
+spec:
+  gatewayClassName: contour
+  listeners:
+  - name: http
+    protocol: HTTP
+    port: 80
+    allowedRoutes:
+      namespaces:
+        from: All
+EOF
+}
+
+install_gateway_api_crds() {
+  trap onerror ERR
+
+  ${KUBECTL} apply --server-side \
+    -f https://github.com/kubernetes-sigs/gateway-api/releases/download/${GATEWAY_API_VERSION}/standard-install.yaml
 }
 
 # The tsuru-api chart has no Ingress rules, and the kubernetes-ingress router
@@ -132,6 +185,39 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: tsuru-api-kubernetes-ingress-router
+subjects:
+- kind: ServiceAccount
+  name: ${service_account:-default}
+  namespace: ${NAMESPACE}
+EOF
+}
+
+# The kubernetes-router chart of the stack has no Gateway API rules. The rules
+# are the ones of the kubernetes-router chart 0.2.0.
+grant_gateway_permissions() {
+  trap onerror ERR
+
+  local service_account
+  service_account=$(${KUBECTL} -n ${NAMESPACE} get deploy/tsuru-kubernetes-router -o jsonpath='{.spec.template.spec.serviceAccountName}')
+
+  ${KUBECTL} apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tsuru-kubernetes-router-gateway-api
+rules:
+- apiGroups: ["gateway.networking.k8s.io"]
+  resources: ["gateways", "httproutes", "listenersets"]
+  verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tsuru-kubernetes-router-gateway-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tsuru-kubernetes-router-gateway-api
 subjects:
 - kind: ServiceAccount
   name: ${service_account:-default}
@@ -191,10 +277,12 @@ main() {
     ${MINIKUBE} tunnel &
     minikube_tunnel_pid=${!}
   fi
+  install_gateway_api_crds
   install_tsuru_stack
   install_contour
   install_kedacore
   grant_ingress_permissions
+  grant_gateway_permissions
 
   # Both releases are installed with --wait, so everything should already be
   # ready here. This is a cheap backstop for objects the charts do not gate on,

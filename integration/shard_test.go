@@ -59,6 +59,7 @@ var shardFlows = [][]ExecFlow{
 	{
 		multiversionRollbackTest(),
 		multiversionRollbackOverrideTest(),
+		kubernetesRouterGateway(),
 	},
 }
 
