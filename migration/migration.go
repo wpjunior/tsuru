@@ -67,32 +67,28 @@ var migrations []migration
 // Register register a new migration for later execution with the Run
 // functions.
 func Register(name string, fn MigrateFunc) error {
-	return register(name, false, fn)
+	return register(migration{Name: name, fn: fn})
 }
 
 // RegisterOptional register a new migration that will not run automatically
 // when calling the Run funcition.
 func RegisterOptional(name string, fn MigrateFunc) error {
-	return register(name, true, fn)
+	return register(migration{Name: name, Optional: true, fn: fn})
 }
 
 // RegisterRepeatable register an optional migration that can run many times.
 // The Run function never records it as executed.
 func RegisterRepeatable(name string, fn MigrateFunc) error {
-	err := register(name, true, fn)
-	if err == nil {
-		migrations[len(migrations)-1].repeatable = true
-	}
-	return err
+	return register(migration{Name: name, Optional: true, repeatable: true, fn: fn})
 }
 
-func register(name string, optional bool, fn MigrateFunc) error {
-	for _, m := range migrations {
-		if m.Name == name {
+func register(m migration) error {
+	for _, r := range migrations {
+		if r.Name == m.Name {
 			return ErrDuplicateMigration
 		}
 	}
-	migrations = append(migrations, migration{Name: name, Optional: optional, fn: fn})
+	migrations = append(migrations, m)
 	return nil
 }
 
