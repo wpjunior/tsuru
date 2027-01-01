@@ -154,19 +154,19 @@ func migrateImages() error {
 
 func migrateSecretStorage(ctx context.Context, w io.Writer) error {
 	if !servicemanager.Secret.Enabled() {
-		// with no storage, a save removes the marker of the owner
+		// with no storage, a save removes the marker of the workload
 		return errors.New("the secret storage is not enabled, set secrets:storage first")
 	}
-	owners, err := app.SecretOwners(ctx)
+	apps, err := app.SecretWorkloads(ctx)
 	if err != nil {
 		return err
 	}
-	jobs, err := job.SecretOwners(ctx)
+	jobs, err := job.SecretWorkloads(ctx)
 	if err != nil {
 		return err
 	}
 	m := provision.SecretMigration{Pool: secretMigrationPool, Team: secretMigrationTeam}
-	for _, o := range append(owners, jobs...) {
+	for _, o := range append(apps, jobs...) {
 		saved, err := m.Migrate(ctx, o)
 		if err != nil {
 			fmt.Fprintf(w, "%s %s: not migrated: %s\n", o.Target.Type, o.Target.Value, err)
@@ -176,10 +176,10 @@ func migrateSecretStorage(ctx context.Context, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "\n%d migrated, %d skipped, %d locked, %d failed\n", m.Migrated, m.Skipped, m.Locked, m.Failed)
 	tbl := tablecli.NewTable()
-	tbl.Headers = tablecli.Row{"Pool", "Owners", "Not migrated", "Dual write", "Pruned"}
+	tbl.Headers = tablecli.Row{"Pool", "Workloads", "Not migrated", "Dual write", "Pruned"}
 	for _, pool := range slices.Sorted(maps.Keys(m.Pools)) {
 		count := m.Pools[pool]
-		tbl.AddRow(tablecli.Row{pool, strconv.Itoa(count.Owners), strconv.Itoa(count.NotMigrated), strconv.Itoa(count.DualWrite), strconv.Itoa(count.Pruned)})
+		tbl.AddRow(tablecli.Row{pool, strconv.Itoa(count.Workloads), strconv.Itoa(count.NotMigrated), strconv.Itoa(count.DualWrite), strconv.Itoa(count.Pruned)})
 	}
 	fmt.Fprint(w, tbl.String())
 	if m.Locked+m.Failed > 0 {

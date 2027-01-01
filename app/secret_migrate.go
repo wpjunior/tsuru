@@ -15,16 +15,16 @@ import (
 	"github.com/tsuru/tsuru/types/secret"
 )
 
-// SecretOwners returns every app, as the migrate-secret-storage migration
+// SecretWorkloads returns every app, as the migrate-secret-storage migration
 // sees it.
-func SecretOwners(ctx context.Context) ([]provision.SecretOwner, error) {
+func SecretWorkloads(ctx context.Context) ([]provision.SecretWorkload, error) {
 	apps, err := List(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	owners := make([]provision.SecretOwner, len(apps))
+	workloads := make([]provision.SecretWorkload, len(apps))
 	for i, a := range apps {
-		owners[i] = provision.SecretOwner{
+		workloads[i] = provision.SecretWorkload{
 			Target:  eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: a.Name},
 			Allowed: event.Allowed(permission.PermAppReadEvents, permission.Context(permTypes.CtxApp, a.Name)),
 			Pool:    a.Pool,
@@ -44,5 +44,5 @@ func SecretOwners(ctx context.Context) ([]provision.SecretOwner, error) {
 			},
 		}
 	}
-	return owners, nil
+	return workloads, nil
 }

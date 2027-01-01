@@ -18,7 +18,7 @@ import (
 	check "gopkg.in/check.v1"
 )
 
-func (s *S) TestSecretOwners(c *check.C) {
+func (s *S) TestSecretWorkloads(c *check.C) {
 	ctx := context.Background()
 	a := appTypes.App{Name: "myapp", TeamOwner: s.team.Name}
 	err := CreateApp(ctx, &a, s.user)
@@ -29,16 +29,16 @@ func (s *S) TestSecretOwners(c *check.C) {
 	c.Assert(err, check.IsNil)
 	s.mockService.Secret.Disabled = false
 
-	owners, err := SecretOwners(ctx)
+	workloads, err := SecretWorkloads(ctx)
 	c.Assert(err, check.IsNil)
-	c.Assert(owners, check.HasLen, 1)
-	c.Assert(owners[0].Target, check.Equals, eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: "myapp"})
-	c.Assert(owners[0].Pool, check.Equals, dbApp.Pool)
-	c.Assert(owners[0].Team, check.Equals, s.team.Name)
-	c.Assert(owners[0].Marker, check.IsNil)
+	c.Assert(workloads, check.HasLen, 1)
+	c.Assert(workloads[0].Target, check.Equals, eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: "myapp"})
+	c.Assert(workloads[0].Pool, check.Equals, dbApp.Pool)
+	c.Assert(workloads[0].Team, check.Equals, s.team.Name)
+	c.Assert(workloads[0].Marker, check.IsNil)
 
 	// the first save is a dual write
-	marker, err := owners[0].Save(ctx)
+	marker, err := workloads[0].Save(ctx)
 	c.Assert(err, check.IsNil)
 	c.Assert(marker, check.DeepEquals, &secret.Marker{})
 	values, err := s.mockService.Secret.Get(ctx, "apps/myapp")
@@ -54,11 +54,11 @@ func (s *S) TestSecretOwners(c *check.C) {
 	defer config.Unset("secrets:prune-mongodb")
 	for _, prune := range []bool{true, false} {
 		config.Set("secrets:prune-mongodb", prune)
-		owners, err = SecretOwners(ctx)
+		workloads, err = SecretWorkloads(ctx)
 		c.Assert(err, check.IsNil)
-		c.Assert(owners[0].Marker, check.DeepEquals, &secret.Marker{Pruned: !prune})
+		c.Assert(workloads[0].Marker, check.DeepEquals, &secret.Marker{Pruned: !prune})
 		var m provision.SecretMigration
-		saved, err := m.Migrate(ctx, owners[0])
+		saved, err := m.Migrate(ctx, workloads[0])
 		c.Assert(err, check.IsNil)
 		c.Assert(saved, check.Equals, true)
 		dbApp, err = GetByName(ctx, a.Name)
@@ -76,6 +76,6 @@ func (s *S) TestSecretOwners(c *check.C) {
 	c.Assert(err, check.IsNil)
 	_, err = collection.DeleteOne(ctx, mongoBSON.M{"name": a.Name})
 	c.Assert(err, check.IsNil)
-	_, err = owners[0].Save(ctx)
+	_, err = workloads[0].Save(ctx)
 	c.Assert(err, check.Equals, appTypes.ErrAppNotFound)
 }

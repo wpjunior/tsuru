@@ -15,36 +15,36 @@ import (
 	"github.com/tsuru/tsuru/types/secret"
 )
 
-// errSecretsInPlace means that the private values of an owner already are
+// errSecretsInPlace means that the private values of a workload already are
 // where the configuration asks.
 var errSecretsInPlace = errors.New("the private values are already in place")
 
-// SecretOwner is an app or a job, as the migrate-secret-storage migration
+// SecretWorkload is an app or a job, as the migrate-secret-storage migration
 // sees it.
-type SecretOwner struct {
+type SecretWorkload struct {
 	Target  eventTypes.Target
 	Allowed eventTypes.AllowedPermission
 	Pool    string
 	Team    string
 	Marker  *secret.Marker
-	// Save loads the owner again, because it can change before the lock,
+	// Save loads the workload again, because it can change before the lock,
 	// saves its envs, and returns its new marker.
 	Save func(ctx context.Context) (*secret.Marker, error)
 }
 
-// SecretPoolCount counts the owners of one pool by the place of their
+// SecretPoolCount counts the workloads of one pool by the place of their
 // private values.
 type SecretPoolCount struct {
-	Owners      int
+	Workloads   int
 	NotMigrated int
 	DualWrite   int
 	Pruned      int
 }
 
 // SecretMigration is one run of the migrate-secret-storage migration. The
-// zero value migrates every owner.
+// zero value migrates every workload.
 type SecretMigration struct {
-	// Pool and Team select the owners to migrate. An empty value selects all.
+	// Pool and Team select the workloads to migrate. An empty value selects all.
 	Pool string
 	Team string
 
@@ -53,20 +53,20 @@ type SecretMigration struct {
 	Skipped  int
 	Locked   int
 	Failed   int
-	// Pools has the state of every owner by pool, also of an owner that
+	// Pools has the state of every workload by pool, also of a workload that
 	// Pool and Team do not select.
 	Pools map[string]SecretPoolCount
 }
 
 // Migrate moves the private values of o to where secrets:prune-mongodb asks,
 // if Pool and Team select o, and counts o. It reports whether it saved o. An
-// owner that is already in place is not saved and is not an error.
-func (m *SecretMigration) Migrate(ctx context.Context, o SecretOwner) (bool, error) {
+// workload that is already in place is not saved and is not an error.
+func (m *SecretMigration) Migrate(ctx context.Context, o SecretWorkload) (bool, error) {
 	if (m.Pool != "" && m.Pool != o.Pool) || (m.Team != "" && m.Team != o.Team) {
 		m.count(o.Pool, o.Marker)
 		return false, nil
 	}
-	marker, err := migrateSecretOwner(ctx, o)
+	marker, err := migrateSecretWorkload(ctx, o)
 	var locked event.ErrEventLocked
 	switch {
 	case err == nil:
@@ -90,7 +90,7 @@ func (m *SecretMigration) count(pool string, marker *secret.Marker) {
 		m.Pools = map[string]SecretPoolCount{}
 	}
 	count := m.Pools[pool]
-	count.Owners++
+	count.Workloads++
 	switch {
 	case marker == nil:
 		count.NotMigrated++
@@ -102,12 +102,12 @@ func (m *SecretMigration) count(pool string, marker *secret.Marker) {
 	m.Pools[pool] = count
 }
 
-// migrateSecretOwner saves o under its lock and returns its new marker.
-func migrateSecretOwner(ctx context.Context, o SecretOwner) (*secret.Marker, error) {
+// migrateSecretWorkload saves o under its lock and returns its new marker.
+func migrateSecretWorkload(ctx context.Context, o SecretWorkload) (*secret.Marker, error) {
 	if o.Marker != nil {
 		backend, _ := config.GetString("secrets:storage")
 		if o.Marker.Backend != backend {
-			// only the other storage has the values of a pruned owner
+			// only the other storage has the values of a pruned workload
 			return nil, fmt.Errorf("the values are in the secret storage %q, but secrets:storage is %q", o.Marker.Backend, backend)
 		}
 		prune, _ := config.GetBool("secrets:prune-mongodb")

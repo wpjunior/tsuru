@@ -16,7 +16,7 @@ import (
 	check "gopkg.in/check.v1"
 )
 
-func (s *S) TestSecretOwners(c *check.C) {
+func (s *S) TestSecretWorkloads(c *check.C) {
 	ctx := context.TODO()
 	j := s.newSecretStorageJob(c)
 	s.mockService.Secret.Disabled = true
@@ -26,16 +26,16 @@ func (s *S) TestSecretOwners(c *check.C) {
 	config.Set("secrets:prune-mongodb", true)
 	defer config.Unset("secrets:prune-mongodb")
 
-	owners, err := SecretOwners(ctx)
+	workloads, err := SecretWorkloads(ctx)
 	c.Assert(err, check.IsNil)
-	c.Assert(owners, check.HasLen, 1)
-	c.Assert(owners[0].Target, check.Equals, eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: "myjob"})
-	c.Assert(owners[0].Pool, check.Equals, s.Pool)
-	c.Assert(owners[0].Team, check.Equals, s.team.Name)
-	c.Assert(owners[0].Marker, check.IsNil)
+	c.Assert(workloads, check.HasLen, 1)
+	c.Assert(workloads[0].Target, check.Equals, eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: "myjob"})
+	c.Assert(workloads[0].Pool, check.Equals, s.Pool)
+	c.Assert(workloads[0].Team, check.Equals, s.team.Name)
+	c.Assert(workloads[0].Marker, check.IsNil)
 
 	var m provision.SecretMigration
-	saved, err := m.Migrate(ctx, owners[0])
+	saved, err := m.Migrate(ctx, workloads[0])
 	c.Assert(err, check.IsNil)
 	c.Assert(saved, check.Equals, true)
 	j = s.getJob(c)
@@ -45,12 +45,12 @@ func (s *S) TestSecretOwners(c *check.C) {
 	c.Assert(err, check.IsNil)
 	c.Assert(values, check.DeepEquals, secret.Values{"PRIV": "s3cret"})
 
-	owners, err = SecretOwners(ctx)
+	workloads, err = SecretWorkloads(ctx)
 	c.Assert(err, check.IsNil)
-	c.Assert(owners[0].Marker, check.DeepEquals, j.SecretStorage)
+	c.Assert(workloads[0].Marker, check.DeepEquals, j.SecretStorage)
 
 	// the save of a removed job fails
 	c.Assert((&jobService{}).RemoveJob(ctx, j), check.IsNil)
-	_, err = owners[0].Save(ctx)
+	_, err = workloads[0].Save(ctx)
 	c.Assert(err, check.Equals, jobTypes.ErrJobNotFound)
 }

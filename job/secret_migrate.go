@@ -15,17 +15,17 @@ import (
 	"github.com/tsuru/tsuru/types/secret"
 )
 
-// SecretOwners returns every job, as the migrate-secret-storage migration
+// SecretWorkloads returns every job, as the migrate-secret-storage migration
 // sees it.
-func SecretOwners(ctx context.Context) ([]provision.SecretOwner, error) {
+func SecretWorkloads(ctx context.Context) ([]provision.SecretWorkload, error) {
 	svc := &jobService{}
 	jobs, err := svc.List(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	owners := make([]provision.SecretOwner, len(jobs))
+	workloads := make([]provision.SecretWorkload, len(jobs))
 	for i, j := range jobs {
-		owners[i] = provision.SecretOwner{
+		workloads[i] = provision.SecretWorkload{
 			Target:  eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: j.Name},
 			Allowed: event.Allowed(permission.PermJobReadEvents, permission.Context(permTypes.CtxJob, j.Name)),
 			Pool:    j.Pool,
@@ -45,5 +45,5 @@ func SecretOwners(ctx context.Context) ([]provision.SecretOwner, error) {
 			},
 		}
 	}
-	return owners, nil
+	return workloads, nil
 }

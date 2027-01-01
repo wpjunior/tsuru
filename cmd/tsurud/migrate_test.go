@@ -39,7 +39,7 @@ func (s *S) TestMigrateCmdFiltersNeedTheSecretMigration(c *check.C) {
 	c.Assert(err, check.Equals, migration.ErrMigrationNotFound)
 }
 
-func (s *S) TestMigrateSecretStorageFailedOwner(c *check.C) {
+func (s *S) TestMigrateSecretStorageFailedWorkload(c *check.C) {
 	ctx := context.Background()
 	var mockService servicemock.MockService
 	servicemock.SetMockService(&mockService)
@@ -64,5 +64,5 @@ func (s *S) TestMigrateSecretStorageReport(c *check.C) {
 	mockService.Secret.Disabled = false
 	err = migrateSecretStorage(context.Background(), &buf)
 	c.Assert(err, check.IsNil)
-	c.Assert(buf.String(), check.Matches, `(?s)\n0 migrated, 0 skipped, 0 locked, 0 failed\n.*Pool.*Owners.*Not migrated.*Dual write.*Pruned.*`)
+	c.Assert(buf.String(), check.Matches, `(?s)\n0 migrated, 0 skipped, 0 locked, 0 failed\n.*Pool.*Workloads.*Not migrated.*Dual write.*Pruned.*`)
 }

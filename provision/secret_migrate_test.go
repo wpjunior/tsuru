@@ -54,7 +54,7 @@ func (s *S) TestSecretMigrationMigrate(c *check.C) {
 	m := provision.SecretMigration{Pool: "pool1", Team: "team1"}
 	for _, tt := range tests {
 		called := false
-		saved, err := m.Migrate(ctx, provision.SecretOwner{
+		saved, err := m.Migrate(ctx, provision.SecretWorkload{
 			Target:  eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: tt.name},
 			Allowed: allowed,
 			Pool:    tt.pool,
@@ -75,11 +75,11 @@ func (s *S) TestSecretMigrationMigrate(c *check.C) {
 	}
 	c.Assert([]int{m.Migrated, m.Skipped, m.Locked, m.Failed}, check.DeepEquals, []int{2, 1, 1, 2})
 	c.Assert(m.Pools, check.DeepEquals, map[string]provision.SecretPoolCount{
-		"pool1": {Owners: 7, NotMigrated: 3, DualWrite: 3, Pruned: 1},
-		"pool2": {Owners: 1, NotMigrated: 1},
+		"pool1": {Workloads: 7, NotMigrated: 3, DualWrite: 3, Pruned: 1},
+		"pool2": {Workloads: 1, NotMigrated: 1},
 	})
 
-	// the event of an owner is closed, and it holds the error of the save
+	// the event of a workload is closed, and it holds the error of the save
 	evts, err := event.List(ctx, &event.Filter{Target: eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: "broken"}})
 	c.Assert(err, check.IsNil)
 	c.Assert(evts, check.HasLen, 1)
@@ -93,8 +93,8 @@ func (s *S) TestSecretMigrationMigratePrune(c *check.C) {
 	config.Set("secrets:prune-mongodb", true)
 	defer config.Unset("secrets:prune-mongodb")
 	pruned := &secret.Marker{Pruned: true}
-	owner := func(name string, marker *secret.Marker) provision.SecretOwner {
-		return provision.SecretOwner{
+	workload := func(name string, marker *secret.Marker) provision.SecretWorkload {
+		return provision.SecretWorkload{
 			Target:  eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: name},
 			Allowed: event.Allowed(permission.PermJobReadEvents),
 			Pool:    "pool2",
@@ -103,14 +103,14 @@ func (s *S) TestSecretMigrationMigratePrune(c *check.C) {
 			Save:    func(context.Context) (*secret.Marker, error) { return pruned, nil },
 		}
 	}
-	// the zero value selects every owner
+	// the zero value selects every workload
 	var m provision.SecretMigration
-	saved, err := m.Migrate(ctx, owner("dual", &secret.Marker{}))
+	saved, err := m.Migrate(ctx, workload("dual", &secret.Marker{}))
 	c.Assert(err, check.IsNil)
 	c.Assert(saved, check.Equals, true)
-	saved, err = m.Migrate(ctx, owner("pruned", pruned))
+	saved, err = m.Migrate(ctx, workload("pruned", pruned))
 	c.Assert(err, check.IsNil)
 	c.Assert(saved, check.Equals, false)
 	c.Assert([]int{m.Migrated, m.Skipped, m.Locked, m.Failed}, check.DeepEquals, []int{1, 1, 0, 0})
-	c.Assert(m.Pools, check.DeepEquals, map[string]provision.SecretPoolCount{"pool2": {Owners: 2, Pruned: 2}})
+	c.Assert(m.Pools, check.DeepEquals, map[string]provision.SecretPoolCount{"pool2": {Workloads: 2, Pruned: 2}})
 }
