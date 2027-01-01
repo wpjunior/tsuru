@@ -21,6 +21,7 @@ import (
 	"time"
 
 	appTypes "github.com/tsuru/tsuru/types/app"
+	routerTypes "github.com/tsuru/tsuru/types/router"
 	check "gopkg.in/check.v1"
 	networkingV1 "k8s.io/api/networking/v1"
 )
@@ -45,9 +46,11 @@ func kubernetesIngressRouterAdd() ExecFlow {
 	flow.forward = func(c *check.C, env *Environment) {
 		res := T("router", "add", ingressRouterName, "kubernetes-ingress", "--config", ingressRouterConfig).Run(env)
 		c.Assert(res, ResultOk)
-		res = T("router", "list").Run(env)
-		c.Assert(res, ResultOk)
-		c.Assert(res, ResultMatches, Expected{Stdout: `(?s).*` + ingressRouterName + `.*kubernetes-ingress.*`})
+		r := findRouter(c, ingressRouterName, env)
+		c.Assert(r, check.NotNil, check.Commentf("router %s is not in the router list", ingressRouterName))
+		c.Assert(r.Type, check.Equals, "kubernetes-ingress")
+		c.Assert(r.Dynamic, check.Equals, true)
+		c.Assert(r.Config["ingress-class"], check.Equals, "contour")
 		env.Set("ingressrouter", ingressRouterName)
 	}
 	flow.backward = func(c *check.C, env *Environment) {
@@ -111,6 +114,10 @@ func kubernetesRouters() ExecFlow {
 		c.Assert(res, ResultOk)
 		res = T("router", "update", lbRouter, "kubernetes-loadbalancer", "--config", `'{"default-opts": {"exposed-port": "8080"}}'`).Run(env)
 		c.Assert(res, ResultOk)
+		r := findRouter(c, lbRouter, env)
+		c.Assert(r, check.NotNil, check.Commentf("router %s is not in the router list", lbRouter))
+		c.Assert(r.Type, check.Equals, "kubernetes-loadbalancer")
+		c.Assert(r.Config["default-opts"], check.DeepEquals, map[string]any{"exposed-port": "8080"})
 		res = T("app", "router", "add", lbRouter, "-a", appName).Run(env)
 		c.Assert(res, ResultOk)
 		address = waitAppRouterAddress(c, appName, lbRouter, env)
@@ -129,9 +136,7 @@ func kubernetesRouters() ExecFlow {
 
 		res = T("router", "remove", lbRouter).Run(env)
 		c.Assert(res, ResultOk)
-		res = T("router", "list").Run(env)
-		c.Assert(res, ResultOk)
-		c.Assert(strings.Contains(res.Stdout.String(), lbRouter), check.Equals, false)
+		c.Assert(findRouter(c, lbRouter, env), check.IsNil)
 
 		res = T("app", "remove", "-y", "-a", appName).Run(env)
 		c.Assert(res, ResultOk)
@@ -164,6 +169,20 @@ func waitAppRouterAddress(c *check.C, appName, routerName string, env *Environme
 	})
 	c.Assert(ok, check.Equals, true, check.Commentf("app %s has no address on router %s after 5 minutes", appName, routerName))
 	return address
+}
+
+// findRouter returns the router from "tsuru router list --json", or nil if
+// the list does not have it.
+func findRouter(c *check.C, name string, env *Environment) *routerTypes.PlanRouter {
+	res := T("router", "list", "--json").Run(env)
+	c.Assert(res, ResultOk)
+	var routers []routerTypes.PlanRouter
+	c.Assert(json.Unmarshal(res.Stdout.Bytes(), &routers), check.IsNil, check.Commentf("output: %s", res.Stdout.String()))
+	i := slices.IndexFunc(routers, func(r routerTypes.PlanRouter) bool { return r.Name == name })
+	if i < 0 {
+		return nil
+	}
+	return &routers[i]
 }
 
 func waitCurl(c *check.C, url string, env *Environment) {
