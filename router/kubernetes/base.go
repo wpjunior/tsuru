@@ -33,9 +33,21 @@ const (
 	appBaseServiceNamespaceLabel = "router.tsuru.io/base-service-namespace"
 	appBaseServiceNameLabel      = "router.tsuru.io/base-service-name"
 
-	appLabel    = "tsuru.io/app-name"
-	teamLabel   = "tsuru.io/app-team"
-	domainLabel = "tsuru.io/domain-name"
+	// managedServiceLabel is added to every service created by the router
+	managedServiceLabel = "tsuru.io/router-lb"
+	// externalServiceLabel should be added to every service with tsuru app
+	// labels that are NOT created or managed by tsuru itself.
+	externalServiceLabel = "tsuru.io/external-controller"
+	routerFreezeLabel    = "router.tsuru.io/freeze"
+
+	externalDNSHostnameLabel = "external-dns.alpha.kubernetes.io/hostname"
+
+	defaultServicePort = 8888
+	appLabel           = "tsuru.io/app-name"
+	teamLabel          = "tsuru.io/app-team"
+	domainLabel        = "tsuru.io/domain-name"
+	processLabel       = "tsuru.io/app-process"
+	appPoolLabel       = "tsuru.io/app-pool"
 
 	customTagPrefixLabel = "tsuru.io/custom-tag-"
 )
@@ -117,9 +129,12 @@ func getBackendTargets(prefixes []router.BackendPrefix, allBackends bool) (map[s
 }
 
 func (s *ingressRouter) hashedResourceName(name string) string {
-	const limit = 253
-	if s.instance != "" {
-		name += "-" + s.instance
+	return hashedResourceName(s.instance, name, 253)
+}
+
+func hashedResourceName(instance, name string, limit int) string {
+	if instance != "" {
+		name += "-" + instance
 	}
 	if len(name) <= limit {
 		return name

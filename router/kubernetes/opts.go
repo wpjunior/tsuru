@@ -5,6 +5,7 @@
 package kubernetes
 
 import (
+	"encoding/json"
 	"maps"
 	"strconv"
 	"strings"
@@ -23,26 +24,114 @@ const (
 	HTTPOnly     = "http-only"
 	AcmeCName    = "tls-acme-cname"
 	AllPrefixes  = "all-prefixes"
+
+	ExposedPort           = "exposed-port"
+	ExternalTrafficPolicy = "external-traffic-policy"
+
+	// optsAnnotation is the name of the annotation used to store opts.
+	optsAnnotation = "router.tsuru.io/opts"
 )
 
-// Opts used when creating/updating routers
+// Opts has the opts that all the router types use. IngressOpts and
+// LoadBalancerOpts embed it and add the opts of their router.
 type Opts struct {
-	Domain            string
+	Domain         string
+	DomainSuffix   string
+	DomainPrefix   string
+	AdditionalOpts map[string]string
+}
+
+// IngressOpts are the opts of the kubernetes-ingress router.
+type IngressOpts struct {
+	Opts
 	Route             string
-	DomainSuffix      string
-	DomainPrefix      string
-	AdditionalOpts    map[string]string
 	Acme              bool
 	HTTPOnly          bool
 	AcmeCName         bool
 	ExposeAllServices bool
 }
 
-// parseOpts parses the app opts. Known string opts fill the fields, and the
-// other string opts go to AdditionalOpts. kubernetes-router decoded the
+// LoadBalancerOpts are the opts of the kubernetes-loadbalancer router.
+type LoadBalancerOpts struct {
+	Opts
+	Pool                  string
+	ExposedPort           string
+	ExternalTrafficPolicy string
+}
+
+// ToAnnotations stores the opts as JSON in an annotation. The field names
+// and their order are the ones of the kubernetes-router Opts. The default
+// opts of the router are not stored, because nothing reads them.
+func (o *LoadBalancerOpts) ToAnnotations() (map[string]string, error) {
+	data, err := json.Marshal(struct {
+		Pool                  string            `json:",omitempty"`
+		ExposedPort           string            `json:",omitempty"`
+		Domain                string            `json:",omitempty"`
+		DomainSuffix          string            `json:",omitempty"`
+		DomainPrefix          string            `json:",omitempty"`
+		ExternalTrafficPolicy string            `json:",omitempty"`
+		AdditionalOpts        map[string]string `json:",omitempty"`
+	}{o.Pool, o.ExposedPort, o.Domain, o.DomainSuffix, o.DomainPrefix, o.ExternalTrafficPolicy, o.AdditionalOpts})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{
+		optsAnnotation: string(data),
+	}, nil
+}
+
+func parseIngressOpts(m map[string]any, defaults []string) (o IngressOpts, err error) {
+	o.Opts = parseOpts(m, defaults, func(k, v string) bool {
+		switch k {
+		case "tsuru.io/app-pool", ExposedPort, ExternalTrafficPolicy:
+			// Opts of the load balancer. kubernetes-router knew them, so they never became annotations.
+		case Route:
+			o.Route = v
+		case HTTPOnly:
+			o.HTTPOnly, err = strconv.ParseBool(v)
+		case Acme:
+			o.Acme, err = strconv.ParseBool(v)
+		case AcmeCName:
+			o.AcmeCName, err = strconv.ParseBool(v)
+		case AllPrefixes:
+			o.ExposeAllServices, err = strconv.ParseBool(v)
+		default:
+			return false
+		}
+		return true
+	})
+	return o, err
+}
+
+func parseLoadBalancerOpts(m map[string]any, defaults []string) (o LoadBalancerOpts, err error) {
+	o.Opts = parseOpts(m, defaults, func(k, v string) bool {
+		switch k {
+		case "tsuru.io/app-pool":
+			o.Pool = v
+		case ExposedPort:
+			o.ExposedPort = v
+		case ExternalTrafficPolicy:
+			o.ExternalTrafficPolicy = v
+		case Route:
+			// An opt of the ingress. kubernetes-router knew it, so it never became an annotation.
+		case HTTPOnly, Acme, AcmeCName, AllPrefixes:
+			// Opts of the ingress too. kubernetes-router parsed them for every
+			// mode, so an invalid value is an error here as well.
+			_, err = strconv.ParseBool(v)
+		default:
+			return false
+		}
+		return true
+	})
+	return o, err
+}
+
+// parseOpts parses the app opts. The common string opts fill the fields.
+// set gets each other string opt and reports if its router knows the opt.
+// The unknown opts go to AdditionalOpts. kubernetes-router decoded the
 // same opts from JSON, and a value that is not a string was ignored there too.
 // defaults are "key=value" opts that apply when m does not have the key.
-func parseOpts(m map[string]any, defaults []string) (o Opts, err error) {
+func parseOpts(m map[string]any, defaults []string, set func(k, v string) bool) (o Opts) {
 	m = maps.Clone(m)
 	if m == nil {
 		m = map[string]any{}
@@ -68,28 +157,18 @@ func parseOpts(m map[string]any, defaults []string) (o Opts, err error) {
 			continue
 		}
 		switch k {
-		case "tsuru.io/app-pool", "exposed-port", "external-traffic-policy":
-			// kubernetes-router knew these opts, so they never became annotations.
 		case Domain:
 			o.Domain = strV
 		case DomainSuffix:
 			o.DomainSuffix = strV
 		case DomainPrefix:
 			o.DomainPrefix = strV
-		case Route:
-			o.Route = strV
-		case HTTPOnly:
-			o.HTTPOnly, err = strconv.ParseBool(strV)
-		case Acme:
-			o.Acme, err = strconv.ParseBool(strV)
-		case AcmeCName:
-			o.AcmeCName, err = strconv.ParseBool(strV)
-		case AllPrefixes:
-			o.ExposeAllServices, err = strconv.ParseBool(strV)
 		default:
-			o.AdditionalOpts[k] = strV
+			if !set(k, strV) {
+				o.AdditionalOpts[k] = strV
+			}
 		}
 	}
 
-	return o, err
+	return o
 }

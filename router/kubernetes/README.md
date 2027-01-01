@@ -76,3 +76,58 @@ These rules apply only to a pool whose cluster sent its kubeconfig (`propagate-k
 - If the router has both kinds, set `ingress-domain` to empty, and set `domain-suffix` in `default-opts` to the old `-ingress-domain` value. The hosts of the local pools then stay the same. On the other pools, an app that sets its own `domain-suffix` opt keeps its host, but an app without that opt gets the old `-ingress-domain` as its domain. The local pools lose the port, labels, annotations, and opts-to-annotations of the old flags, because this router cannot set them for some pools only.
 
 TLS support can also change. tsuru asked the `api` router for TLS support without the cluster headers, so kubernetes-router answered from its local configuration. For a router on `/api/nginx-ingress`, the local configuration has no mode with that name, so tsuru treated the router as having no TLS, and `tsuru certificate set` failed for its apps. For a router on `/api/ingress`, the answer depended on whether the local `-controller-modes` had `ingress`. A `kubernetes-ingress` router supports TLS unless `default-opts` sets `http-only` to `true`. So after the switch, certificate commands can work on apps where they failed before.
+
+# kubernetes-loadbalancer router
+
+The `kubernetes-loadbalancer` router manages one Service of type LoadBalancer for each app, in the cluster of the app's pool. It replaces kubernetes-router in `service` and `loadbalancer` mode, which are two names for the same mode. It creates the same Service with the same name, labels, annotations, and ports. So you can switch an existing `api` router to this type, and the Service of each app stays in place with its address.
+
+This router has no TLS support, as that mode of kubernetes-router had none.
+
+## Configuration
+
+Create a router with `tsuru router-add`, the type `kubernetes-loadbalancer`, and the keys below. You can also define it in `tsuru.conf`, under `routers:<name>`, with `type: kubernetes-loadbalancer`.
+
+| Key | Default | kubernetes-router source | Description |
+|---|---|---|---|
+| `instance` | empty | `X-Router-Instance` header | Part of the Service name, as in `<app>-router-lb-<instance>`. |
+| `opts-to-label` | empty | `-opts-to-label` | A map from an opt name to a label name. The opt value becomes the label value. |
+| `opts-to-label-doc` | empty | `-opts-to-label-doc` | A map from an opt name to its help text. |
+| `pool-labels` | empty | `-pool-labels` | A map from a pool name to a map of labels. The router adds the labels to the Service of each app in that pool. |
+| `k8s-labels` | empty | `-k8s-labels` | A map of labels to add to every Service. |
+| `k8s-annotations` | empty | `-k8s-annotations` | A map of annotations to add to every Service. |
+| `k8s-timeout` | `10s` | `-k8s-timeout` | The timeout of each Kubernetes request. |
+| `default-opts` | empty | `X-Router-Opt` headers | A map of default opts. An opt that the app sets wins over the default. |
+
+A value of the wrong type is an error, as it is for the `kubernetes-ingress` router.
+
+## Permissions
+
+The cluster credentials in tsuru must allow these actions in the app namespaces:
+
+| Resource | Actions |
+|---|---|
+| `services` | get, create, update, delete |
+| `events` | list |
+
+## Migrate from kubernetes-router
+
+Set `instance` to the value that kubernetes-router got in the `X-Router-Instance` header. If the value is different, the Service name changes, and the router creates a new Service for each app. A new Service gets a new load balancer with a new address, and the old Service is not deleted. If the old router did not send the header, leave `instance` empty.
+
+Do these steps for each router:
+
+1. Make sure that the router's kubernetes-router uses `service` or `loadbalancer` mode.
+2. Write down the values of its flags, and the `X-Router-Instance` and `X-Router-Opt` values in the router's `headers` configuration.
+3. Make sure that the cluster credentials in tsuru have the permissions in [Permissions](#permissions-1).
+4. Run `tsuru router-update <name>` with the type `kubernetes-loadbalancer` and the keys from the table above.
+5. In the same update, send `api-url`, `headers`, `multi-cluster`, and `debug` as null, because `tsuru router-update` merges the configuration.
+6. For a router defined in `tsuru.conf`, edit `routers:<name>` there instead.
+7. Run `tsuru app-router-list` on a few apps, and make sure that the addresses and the status did not change.
+8. Stop that kubernetes-router, or remove this router from it. Do not stop it before step 4, because every router call fails until the update.
+
+The router stores the opts of the app in the `router.tsuru.io/opts` annotation. kubernetes-router also stored the `X-Router-Opt` values and the ingress opts of the app there, and this router does not. So if the old router sent `X-Router-Opt` headers, the first call after the switch writes the annotation of each app again. This update does not change the load balancer.
+
+### Routers with `multi-cluster`
+
+If the `api` router had `multi-cluster: true`, and the cluster of the pool sent its kubeconfig or at least one address, kubernetes-router ignored `-opts-to-label`, `-opts-to-label-doc`, `-pool-labels`, `-k8s-labels`, and `-k8s-annotations` for that pool. So for such a router, set only `instance`, `k8s-timeout`, and `default-opts`. If you copy the other flags, the labels and annotations of every Service change.
+
+If the cluster sent neither a kubeconfig nor an address, kubernetes-router used its local configuration with all its flags. A `kubernetes-loadbalancer` router has one configuration for all its pools, so a router with both kinds of pools cannot keep both behaviors. For such a router, use `pool-labels` to keep the labels of the local pools, and leave the other keys empty.

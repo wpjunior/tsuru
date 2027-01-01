@@ -110,8 +110,6 @@ type CertData struct {
 	Key         string
 }
 
-const defaultServicePort = 8888
-
 // appNamespaces holds the namespace of the apps that a test created with
 // createApp. Other apps are in the default namespace.
 var appNamespaces = map[string]string{}
