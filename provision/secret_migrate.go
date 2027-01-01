@@ -27,9 +27,9 @@ type SecretWorkload struct {
 	Pool    string
 	Team    string
 	Marker  *secret.Marker
-	// Save loads the workload again, because it can change before the lock,
-	// saves its envs, and returns its new marker.
-	Save func(ctx context.Context) (*secret.Marker, error)
+	// RewriteSecrets loads the workload again, because it can change before
+	// the lock, saves its envs, and returns its new marker.
+	RewriteSecrets func(ctx context.Context) (*secret.Marker, error)
 }
 
 // SecretPoolCount counts the workloads of one pool by the place of their
@@ -59,7 +59,7 @@ type SecretMigration struct {
 }
 
 // Migrate moves the private values of o to where secrets:prune-mongodb asks,
-// if Pool and Team select o, and counts o. It reports whether it saved o. An
+// if Pool and Team select o, and counts o. It reports whether it saved o. A
 // workload that is already in place is not saved and is not an error.
 func (m *SecretMigration) Migrate(ctx context.Context, o SecretWorkload) (bool, error) {
 	if (m.Pool != "" && m.Pool != o.Pool) || (m.Team != "" && m.Team != o.Team) {
@@ -102,7 +102,8 @@ func (m *SecretMigration) count(pool string, marker *secret.Marker) {
 	m.Pools[pool] = count
 }
 
-// migrateSecretWorkload saves o under its lock and returns its new marker.
+// migrateSecretWorkload rewrites the secrets of o under its lock and returns
+// its new marker.
 func migrateSecretWorkload(ctx context.Context, o SecretWorkload) (*secret.Marker, error) {
 	if o.Marker != nil {
 		backend, _ := config.GetString("secrets:storage")
@@ -120,7 +121,7 @@ func migrateSecretWorkload(ctx context.Context, o SecretWorkload) (*secret.Marke
 	if err != nil {
 		return nil, err
 	}
-	marker, err := o.Save(ctx)
+	marker, err := o.RewriteSecrets(ctx)
 	// a failure to close the event leaves the lock, so it must not pass in silence
 	return marker, errors.Join(err, evt.Done(ctx, err))
 }

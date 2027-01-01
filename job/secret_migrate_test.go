@@ -49,8 +49,8 @@ func (s *S) TestSecretWorkloads(c *check.C) {
 	c.Assert(err, check.IsNil)
 	c.Assert(workloads[0].Marker, check.DeepEquals, j.SecretStorage)
 
-	// the save of a removed job fails
+	// the rewrite of a removed job fails
 	c.Assert((&jobService{}).RemoveJob(ctx, j), check.IsNil)
-	_, err = workloads[0].Save(ctx)
+	_, err = workloads[0].RewriteSecrets(ctx)
 	c.Assert(err, check.Equals, jobTypes.ErrJobNotFound)
 }

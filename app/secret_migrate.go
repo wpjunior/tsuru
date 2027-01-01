@@ -30,7 +30,7 @@ func SecretWorkloads(ctx context.Context) ([]provision.SecretWorkload, error) {
 			Pool:    a.Pool,
 			Team:    a.TeamOwner,
 			Marker:  a.SecretStorage,
-			Save: func(ctx context.Context) (*secret.Marker, error) {
+			RewriteSecrets: func(ctx context.Context) (*secret.Marker, error) {
 				app, err := GetByName(ctx, a.Name)
 				if err != nil {
 					return nil, err

@@ -60,7 +60,7 @@ func (s *S) TestSecretMigrationMigrate(c *check.C) {
 			Pool:    tt.pool,
 			Team:    tt.team,
 			Marker:  tt.marker,
-			Save: func(context.Context) (*secret.Marker, error) {
+			RewriteSecrets: func(context.Context) (*secret.Marker, error) {
 				called = true
 				return dual, tt.saveErr
 			},
@@ -79,7 +79,7 @@ func (s *S) TestSecretMigrationMigrate(c *check.C) {
 		"pool2": {Workloads: 1, NotMigrated: 1},
 	})
 
-	// the event of a workload is closed, and it holds the error of the save
+	// the event of a workload is closed, and it holds the error of the rewrite
 	evts, err := event.List(ctx, &event.Filter{Target: eventTypes.Target{Type: eventTypes.TargetTypeApp, Value: "broken"}})
 	c.Assert(err, check.IsNil)
 	c.Assert(evts, check.HasLen, 1)
@@ -95,12 +95,12 @@ func (s *S) TestSecretMigrationMigratePrune(c *check.C) {
 	pruned := &secret.Marker{Pruned: true}
 	workload := func(name string, marker *secret.Marker) provision.SecretWorkload {
 		return provision.SecretWorkload{
-			Target:  eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: name},
-			Allowed: event.Allowed(permission.PermJobReadEvents),
-			Pool:    "pool2",
-			Team:    "team2",
-			Marker:  marker,
-			Save:    func(context.Context) (*secret.Marker, error) { return pruned, nil },
+			Target:         eventTypes.Target{Type: eventTypes.TargetTypeJob, Value: name},
+			Allowed:        event.Allowed(permission.PermJobReadEvents),
+			Pool:           "pool2",
+			Team:           "team2",
+			Marker:         marker,
+			RewriteSecrets: func(context.Context) (*secret.Marker, error) { return pruned, nil },
 		}
 	}
 	// the zero value selects every workload

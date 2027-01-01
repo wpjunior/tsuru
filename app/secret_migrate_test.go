@@ -37,8 +37,8 @@ func (s *S) TestSecretWorkloads(c *check.C) {
 	c.Assert(workloads[0].Team, check.Equals, s.team.Name)
 	c.Assert(workloads[0].Marker, check.IsNil)
 
-	// the first save is a dual write
-	marker, err := workloads[0].Save(ctx)
+	// the first rewrite is a dual write
+	marker, err := workloads[0].RewriteSecrets(ctx)
 	c.Assert(err, check.IsNil)
 	c.Assert(marker, check.DeepEquals, &secret.Marker{})
 	values, err := s.mockService.Secret.Get(ctx, "apps/myapp")
@@ -71,11 +71,11 @@ func (s *S) TestSecretWorkloads(c *check.C) {
 		c.Assert(dbApp.Env["PRIV"].Value, check.Equals, want)
 	}
 
-	// the save of a removed app fails
+	// the rewrite of a removed app fails
 	collection, err := storagev2.AppsCollection()
 	c.Assert(err, check.IsNil)
 	_, err = collection.DeleteOne(ctx, mongoBSON.M{"name": a.Name})
 	c.Assert(err, check.IsNil)
-	_, err = workloads[0].Save(ctx)
+	_, err = workloads[0].RewriteSecrets(ctx)
 	c.Assert(err, check.Equals, appTypes.ErrAppNotFound)
 }
