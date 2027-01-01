@@ -63,7 +63,9 @@ TSURU_INTEGRATION_.
 
 ## Routers
 
-The apps use a `kubernetes-ingress` router with Contour. `scripts/localkube-integration.sh` does not install ingress-nginx, and no app uses the kubernetes-router of the tsuru-stack chart.
+The apps use a `kubernetes-ingress` router with Contour. `scripts/localkube-integration.sh` does not install ingress-nginx.
+
+The kubernetes-router of the tsuru-stack chart runs in `ingress-nginx` and `gateway-api` mode. Only the gateway test uses it, through an `api` router that the test adds for the `gateway-api` mode. The script installs the Gateway API CRDs and a Gateway named `contour` with one HTTP listener, which the same Contour serves. So the test runs that router in `http-only` mode, and the router has no TLS.
 
 The `kubernetes-loadbalancer` test needs an IP for a LoadBalancer Service. The script runs `minikube tunnel` to get one, but it has nothing like it for kind. So with `CLUSTER_PROVIDER=kind`, that test fails.
 
