@@ -95,6 +95,7 @@ var (
 	_ provision.InterAppProvisioner      = &kubernetesProvisioner{}
 	_ provision.HCProvisioner            = &kubernetesProvisioner{}
 	_ provision.VersionsProvisioner      = &kubernetesProvisioner{}
+	_ provision.CanaryProvisioner        = &kubernetesProvisioner{}
 	_ provision.LogsProvisioner          = &kubernetesProvisioner{}
 	_ provision.MetricsProvisioner       = &kubernetesProvisioner{}
 	_ provision.AutoScaleProvisioner     = &kubernetesProvisioner{}
@@ -1695,6 +1696,28 @@ func (p *kubernetesProvisioner) ToggleRoutable(ctx context.Context, a *appTypes.
 		return err
 	}
 	return toggleRoutableRollouts(ctx, client, a, version.Version(), isRoutable)
+}
+
+func (p *kubernetesProvisioner) PromoteCanary(ctx context.Context, a *appTypes.App, opts provision.PromoteCanaryOptions) error {
+	client, err := clusterForPool(ctx, a.Pool)
+	if err != nil {
+		return err
+	}
+	if opts.Writer == nil {
+		opts.Writer = io.Discard
+	}
+	return promoteRollouts(ctx, &serviceManager{client: client, writer: opts.Writer}, a, opts)
+}
+
+func (p *kubernetesProvisioner) CancelCanary(ctx context.Context, a *appTypes.App, w io.Writer) error {
+	client, err := clusterForPool(ctx, a.Pool)
+	if err != nil {
+		return err
+	}
+	if w == nil {
+		w = io.Discard
+	}
+	return cancelRollouts(ctx, &serviceManager{client: client, writer: w}, a)
 }
 
 func (p *kubernetesProvisioner) DeployedVersions(ctx context.Context, a *appTypes.App) ([]int, error) {

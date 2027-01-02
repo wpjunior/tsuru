@@ -870,6 +870,39 @@ func DeleteVersion(ctx context.Context, app *appTypes.App, w io.Writer, versionS
 	return err
 }
 
+// PromoteCanary moves the traffic of an app to its canary version, one step
+// of weights at a time or at once.
+func PromoteCanary(ctx context.Context, app *appTypes.App, opts provision.PromoteCanaryOptions) error {
+	prov, err := canaryProvisioner(ctx, app)
+	if err != nil {
+		return err
+	}
+	opts.Writer = withLogWriter(app, opts.Writer)
+	return prov.PromoteCanary(ctx, app, opts)
+}
+
+// CancelCanary removes the canary version of an app and gives its units back
+// to the stable version.
+func CancelCanary(ctx context.Context, app *appTypes.App, w io.Writer) error {
+	prov, err := canaryProvisioner(ctx, app)
+	if err != nil {
+		return err
+	}
+	return prov.CancelCanary(ctx, app, withLogWriter(app, w))
+}
+
+func canaryProvisioner(ctx context.Context, app *appTypes.App) (provision.CanaryProvisioner, error) {
+	prov, err := getProvisioner(ctx, app)
+	if err != nil {
+		return nil, err
+	}
+	canaryProv, ok := prov.(provision.CanaryProvisioner)
+	if !ok {
+		return nil, errors.Errorf("provisioner %q does not support canary versions", prov.GetName())
+	}
+	return canaryProv, nil
+}
+
 // AddUnits creates n new units within the provisioner, saves new units in the
 // database and enqueues the apprc serialization.
 func AddUnits(ctx context.Context, app *appTypes.App, n uint, process, versionStr string, w io.Writer) error {

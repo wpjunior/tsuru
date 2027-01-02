@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/tsuru/tsuru/event"
@@ -68,6 +69,45 @@ func TestRolloutStatePatch(t *testing.T) {
 	require.Nil(t, patch["metadata"].(map[string]any)["annotations"].(map[string]any)[annotationCanaryVersion])
 }
 
+func TestRolloutStateNextWeights(t *testing.T) {
+	ladder := []int{1, 5, 10, 25, 50}
+	tests := []struct {
+		name     string
+		st       rolloutState
+		expected []int
+	}{
+		// After --new-version on 4 units: 1 canary unit on top, not routable.
+		{name: "small app", st: rolloutState{canary: 2, replicas: 5, weight: 20, baseReplicas: 4}, expected: []int{1, 50}},
+		{name: "small app, routable", st: rolloutState{canary: 2, replicas: 4, weight: 1, baseReplicas: 4, canaryRoutable: true}, expected: []int{50}},
+		{name: "small app, last step", st: rolloutState{canary: 2, replicas: 4, weight: 50, baseReplicas: 4, canaryRoutable: true}, expected: nil},
+		{name: "one unit", st: rolloutState{canary: 2, replicas: 2, weight: 50, baseReplicas: 1}, expected: nil},
+		{name: "large app", st: rolloutState{canary: 2, replicas: 201, weight: 1, baseReplicas: 200}, expected: []int{1, 5, 10, 25, 50}},
+		{name: "large app at 10%", st: rolloutState{canary: 2, replicas: 200, weight: 10, baseReplicas: 200, canaryRoutable: true}, expected: []int{25, 50}},
+	}
+	for _, tt := range tests {
+		require.Equal(t, tt.expected, tt.st.nextWeights(ladder), tt.name)
+	}
+}
+
+func TestRolloutStateAutomaticSteps(t *testing.T) {
+	st := rolloutState{stable: 1, canary: 2, replicas: 4, weight: 1, baseReplicas: 4, stableRoutable: true, canaryRoutable: true, autoWeights: []int{1, 50}, autoInterval: 5 * time.Minute}
+	data, err := json.Marshal(st.patch())
+	require.NoError(t, err)
+	var ro rollout
+	require.NoError(t, json.Unmarshal(data, &ro))
+	require.Len(t, ro.Spec.Strategy.Canary.Steps, 4)
+
+	// At the pause after 50, the weight is 50.
+	idx := 3
+	ro.Status.CurrentStepIndex = &idx
+	require.Equal(t, 50, stateFromRollout(&ro).weight)
+
+	// After the last pause, Argo Rollouts promotes the canary by itself.
+	idx = 4
+	ro.Status.StableRS, ro.Status.CurrentPodHash, ro.Status.ObservedGeneration = "abc", "abc", "0"
+	require.Equal(t, rolloutState{stable: 2, replicas: 4}, stateFromRollout(&ro))
+}
+
 // fakeRollouts replaces the dynamic client. No Argo Rollouts controller runs
 // in the tests, so a read of a Rollout shows its last change as done.
 func (s *S) fakeRollouts(c *check.C) func() {
@@ -97,7 +137,8 @@ func (s *S) fakeRollouts(c *check.C) func() {
 	})
 	old := DynamicClientForConfig
 	DynamicClientForConfig = func(*rest.Config) (dynamic.Interface, error) { return dyn, nil }
-	return func() { DynamicClientForConfig = old }
+	s.dynamic = dyn
+	return func() { DynamicClientForConfig, s.dynamic = old, nil }
 }
 
 func (s *S) TestProvisionerNewVersionNeedsArgoRollouts(c *check.C) {
@@ -124,7 +165,7 @@ func (s *S) TestProvisionerNewVersionOnRollout(c *check.C) {
 	ro, err := getRollout(context.TODO(), s.clusterClient, ns, "myapp-web")
 	require.NoError(s.t, err)
 	require.NotNil(s.t, ro)
-	require.Equal(s.t, rolloutState{stable: 1, canary: 2, replicas: 2, weight: 50, stableRoutable: true}, stateFromRollout(ro))
+	require.Equal(s.t, rolloutState{stable: 1, canary: 2, replicas: 2, weight: 50, stableRoutable: true, baseReplicas: 1}, stateFromRollout(ro))
 	dep, err := s.client.AppsV1().Deployments(ns).Get(context.TODO(), "myapp-web", metav1.GetOptions{})
 	require.NoError(s.t, err)
 	require.Equal(s.t, int32(0), *dep.Spec.Replicas)
@@ -145,6 +186,47 @@ func (s *S) TestProvisionerNewVersionOnRollout(c *check.C) {
 	ro, err = getRollout(context.TODO(), s.clusterClient, ns, "myapp-web")
 	require.NoError(s.t, err)
 	require.Equal(s.t, rolloutState{stable: 2, replicas: 1, stableRoutable: true, canaryRoutable: true}, stateFromRollout(ro))
+}
+
+func (s *S) TestProvisionerPromoteCanary(c *check.C) {
+	a, wait, rollback := s.mock.DefaultReactions(c)
+	defer rollback()
+	defer s.fakeRollouts(c)()
+	v1 := s.deployVersion(c, a, false)
+	wait()
+	require.NoError(s.t, s.p.AddUnits(context.TODO(), a, 3, "web", v1, nil))
+	wait()
+	s.deployVersion(c, a, true)
+	wait()
+	ns, err := s.client.AppNamespace(context.TODO(), a)
+	require.NoError(s.t, err)
+	state := func() rolloutState {
+		ro, err := getRollout(context.TODO(), s.clusterClient, ns, "myapp-web")
+		require.NoError(s.t, err)
+		return stateFromRollout(ro)
+	}
+	require.Equal(s.t, rolloutState{stable: 1, canary: 2, replicas: 5, weight: 20, stableRoutable: true, baseReplicas: 4}, state())
+
+	require.NoError(s.t, s.p.PromoteCanary(context.TODO(), a, provision.PromoteCanaryOptions{}))
+	require.Equal(s.t, rolloutState{stable: 1, canary: 2, replicas: 4, weight: 1, stableRoutable: true, canaryRoutable: true, baseReplicas: 4}, state())
+
+	require.NoError(s.t, s.p.PromoteCanary(context.TODO(), a, provision.PromoteCanaryOptions{Interval: time.Minute}))
+	u, err := s.dynamic.Resource(rolloutGVR).Namespace(ns).Get(context.TODO(), "myapp-web", metav1.GetOptions{})
+	require.NoError(s.t, err)
+	steps, _, _ := unstructured.NestedSlice(u.Object, "spec", "strategy", "canary", "steps")
+	require.Equal(s.t, []any{map[string]any{"setWeight": int64(50)}, map[string]any{"pause": map[string]any{"duration": "60s"}}}, steps)
+
+	require.NoError(s.t, s.p.PromoteCanary(context.TODO(), a, provision.PromoteCanaryOptions{Full: true}))
+	require.Equal(s.t, rolloutState{stable: 2, replicas: 4, stableRoutable: true, canaryRoutable: true}, state())
+	require.ErrorContains(s.t, s.p.CancelCanary(context.TODO(), a, nil), "no canary version")
+
+	s.deployVersion(c, a, true)
+	wait()
+	require.NoError(s.t, s.p.CancelCanary(context.TODO(), a, nil))
+	require.Equal(s.t, rolloutState{stable: 2, replicas: 4, stableRoutable: true, canaryRoutable: true}, state())
+	dep, err := s.client.AppsV1().Deployments(ns).Get(context.TODO(), "myapp-web", metav1.GetOptions{})
+	require.NoError(s.t, err)
+	require.Equal(s.t, "2", dep.Spec.Template.Labels[tsuruLabelAppVersion])
 }
 
 func (s *S) deployVersion(c *check.C, a *appTypes.App, newVersion bool) appTypes.AppVersion {

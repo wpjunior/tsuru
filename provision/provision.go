@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pkg/errors"
 	"github.com/tsuru/tsuru/event"
@@ -271,6 +272,22 @@ func CPUValueOfAutoScaleSpec(s *provTypes.AutoScaleSpec, a *appTypes.App) (int, 
 	}
 
 	return cpu, nil
+}
+
+// CanaryProvisioner moves an app from its stable version to its canary
+// version, or back.
+type CanaryProvisioner interface {
+	PromoteCanary(ctx context.Context, a *appTypes.App, opts PromoteCanaryOptions) error
+	CancelCanary(ctx context.Context, a *appTypes.App, w io.Writer) error
+}
+
+type PromoteCanaryOptions struct {
+	// Full gives the canary all the units at once.
+	Full bool
+	// Interval, when set, walks the rest of the weights with this pause
+	// after each one.
+	Interval time.Duration
+	Writer   io.Writer
 }
 
 type AutoScaleProvisioner interface {
