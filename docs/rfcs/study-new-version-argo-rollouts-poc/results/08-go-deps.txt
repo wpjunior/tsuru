@@ -1,0 +1,46 @@
+exit 0
+go: added github.com/argoproj/argo-rollouts v1.11.0
+go: upgraded github.com/aws/aws-sdk-go-v2 v1.47.0 => v1.47.3
+go: upgraded github.com/aws/aws-sdk-go-v2/config v1.33.5 => v1.33.9
+go: upgraded github.com/aws/aws-sdk-go-v2/credentials v1.20.5 => v1.20.9
+go: upgraded github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.0 => v1.20.3
+go: upgraded github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.3 => v1.5.6
+go: upgraded github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.3 => v2.8.6
+go: upgraded github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.3 => v1.5.6
+go: upgraded github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.19 => v1.13.21
+go: upgraded github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.3 => v1.14.6
+go: upgraded github.com/aws/aws-sdk-go-v2/service/signin v1.10.0 => v1.10.4
+go: upgraded github.com/aws/aws-sdk-go-v2/service/sso v1.38.0 => v1.38.4
+go: upgraded github.com/aws/aws-sdk-go-v2/service/ssooidc v1.43.0 => v1.43.4
+go: upgraded github.com/aws/aws-sdk-go-v2/service/sts v1.51.0 => v1.51.4
+go: upgraded github.com/aws/smithy-go v1.28.1 => v1.28.5
+go: upgraded github.com/prometheus/common v0.71.0 => v0.73.1
+go: upgraded google.golang.org/grpc v1.84.0 => v1.85.0
+modules before:      613  after:      670  new:       57
+--- k8s.io and key version changes (before -> after):
+github.com/prometheus/common v0.71.0 v0.73.1
+google.golang.org/grpc v1.84.0 v1.85.0
+--- go.mod diff stat:
+36
+> 	github.com/argoproj/argo-rollouts v1.11.0
+> 	github.com/aws/aws-sdk-go-v2 v1.47.3
+> 	github.com/aws/aws-sdk-go-v2/config v1.33.9
+> 	github.com/prometheus/common v0.73.1
+> 	google.golang.org/grpc v1.85.0
+> 	github.com/aws/aws-sdk-go-v2/credentials v1.20.9 // indirect
+> 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.3 // indirect
+> 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.6 // indirect
+> 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.6 // indirect
+> 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.6 // indirect
+> 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.21 // indirect
+> 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.6 // indirect
+> 	github.com/aws/aws-sdk-go-v2/service/signin v1.10.4 // indirect
+> 	github.com/aws/aws-sdk-go-v2/service/sso v1.38.4 // indirect
+> 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.43.4 // indirect
+> 	github.com/aws/aws-sdk-go-v2/service/sts v1.51.4 // indirect
+> 	github.com/aws/smithy-go v1.28.5 // indirect
+> 	github.com/pandatix/go-abnf v0.5.3 // indirect
+> 
+> replace k8s.io/kubelet => k8s.io/kubelet v0.36.4
+--- tsurud binary size (bytes): before 103916818 after 106645378
+

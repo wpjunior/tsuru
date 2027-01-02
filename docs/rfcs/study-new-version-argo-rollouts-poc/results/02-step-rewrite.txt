@@ -1,0 +1,61 @@
+## 2a. back to 4 units on v2 (steps restored on a promoted Rollout start nothing)
+rollout.argoproj.io/app-web patched
+phase=Healthy msg= step=2 paused= pauseConds= abort= stableRS=67d7f659bd currentPodHash=67d7f659bd replicas=4 ready=4 weight=
+app-web-67d7f659bd   4     4        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+
+## 2b. new canary v3
+deployment.apps/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   3     3        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    1     1        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-c878775f7-8zcw9    c878775f7    3     true       0955302e-ee6b-4a74-9e1e-ced572f2c477   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+app-web-67d7f659bd-fdw4g   67d7f659bd   2     true       d8b113b4-d2e0-4506-8187-6f4cdcc788c2   0          true    Running
+
+## 2c. rewrite steps to [setWeight 50, pause {}] (unit add --version <canary>)
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   2     2        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    2     2        Rollout
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   2     2        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    2     2        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-c878775f7-8zcw9    c878775f7    3     true       0955302e-ee6b-4a74-9e1e-ced572f2c477   0          true    Running
+app-web-c878775f7-dgz8l    c878775f7    3     true       6a50d615-4b6c-45fc-ae34-594a644d671f   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+
+## 2d. rewrite steps to [setWeight 0, pause {}] (app stop --version <canary>)
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   4     4        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    0     <none>   Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-67d7f659bd-zjdqj   67d7f659bd   2     true       2f794a8c-ecaf-4fb7-8d75-3b7772969a2e   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+app-web-67d7f659bd-rj6w4   67d7f659bd   2     true       ee9d6d0f-7093-45fa-b08c-836172f43ab2   0          true    Running
+requests=228 failed=0
+command terminated with exit code 143

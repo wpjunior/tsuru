@@ -1,0 +1,18 @@
+## 4f. restore, then the failure path with scaleDown: never first
+restored: 4 ready
+rollout.argoproj.io/app-web created
+rollout healthy, deployment replicas=0
+step 1: workloadRef.scaleDown=never 09:27:19
+rollout.argoproj.io/app-web patched
+rollout phase=Healthy rs: app-web-7657dbb899=4 
+step 2: scale the Deployment to 4 09:27:22
+deployment.apps/app-web scaled
+deployment ready 09:27:24
+30s later: deployment replicas=4 ready=4
+step 3: delete the Rollout (background cascade) 09:27:54
+rollout.argoproj.io "app-web" deleted from poc namespace
+app-web-655c698fdb   4     4        Deployment
+requests=641 failed=0
+command terminated with exit code 143
+traffic:
+  655c698fdb/v5: 100

@@ -1,0 +1,16 @@
+## 4a. Deployment app-web (4 replicas, v1) to a Rollout with workloadRef and scaleDown: progressively
+## (copied from the session log: this first run did not write a file)
+rollout.argoproj.io/app-web created
+--- after 09:05:03
+phase=Healthy msg= step=2 paused= pauseConds= abort= stableRS=8cdcd77fb currentPodHash=8cdcd77fb replicas=4 ready=4 weight=
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    4     4        Rollout
+deployment replicas: 0/
+NAME                      HASH        VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-8cdcd77fb-b8765   8cdcd77fb   1     true       9012f7cf-72cc-4f77-b6b2-3024e35b1118   0          true    Running
+app-web-8cdcd77fb-rwrj4   8cdcd77fb   1     true       a5dd7861-abf9-4660-8d54-71bca443df7c   0          true    Running
+app-web-8cdcd77fb-4cl84   8cdcd77fb   1     true       cd0fcfab-027c-42fb-92f2-174322dd2e3c   0          true    Running
+app-web-8cdcd77fb-z4w4x   8cdcd77fb   1     true       da4ae23d-4dd0-4421-8384-05ea8c78f180   0          true    Running
+requests=128 failed=0
+  8cdcd77fb/v1: 100
+Completed Healthy Progressing Available=True True True True

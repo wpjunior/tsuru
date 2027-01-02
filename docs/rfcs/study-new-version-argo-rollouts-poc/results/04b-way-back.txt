@@ -1,0 +1,43 @@
+## 4b. way back to a Deployment (manual admin procedure, decision 21). Finalizers on the Rollout: []
+step 1: remove the ScaledObject (tsuru would point it to the Deployment), promote the canary
+scaledobject.keda.sh "app-web" deleted from poc namespace
+deployment.apps "load" deleted from poc namespace
+rollout.argoproj.io/app-web patched
+NAME                      HASH        VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-cf769b69c-fmmrv   cf769b69c   4     true       69d21cf5-a2ef-449e-91dc-14152fb6639c   0          true    Running
+app-web-cf769b69c-lxf6x   cf769b69c   4     true       bafc0188-8b5d-4515-acae-424b4d2d52ae   0          true    Running
+app-web-cf769b69c-fwpgl   cf769b69c   4     true       da810eea-2a98-4e8c-a06e-da0ea7bb4cd4   0          true    Running
+app-web-cf769b69c-cr9w2   cf769b69c   4     true       deb6dab5-557c-4983-9689-6a338871125d   0          true    Running
+step 2: delete the Rollout with --cascade=orphan (its ReplicaSets and pods stay)
+rollout.argoproj.io "app-web" deleted from poc namespace
+step 3: Deployment replicas=4 and is-routable=true back in the template
+deployment.apps/app-web patched
+Waiting for deployment "app-web" rollout to finish: 0 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 1 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 2 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 3 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 3 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 3 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 3 of 4 updated replicas are available...
+Waiting for deployment "app-web" rollout to finish: 3 of 4 updated replicas are available...
+deployment "app-web" successfully rolled out
+app-web-5ccb95fbdc   0     <none>   Deployment
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   0     <none>   Deployment
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-779f5894fc   4     4        Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-847974f848   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-c878775f7    0     <none>   Deployment
+app-web-cf769b69c    0     <none>   Deployment
+NAME                       HASH     VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-779f5894fc-4n9d5   <none>   4     true       bae6bedc-4ff0-4925-b47d-e871d667c97d   0          true    Running
+app-web-779f5894fc-2htj4   <none>   4     true       cc66c9ba-843e-44f2-84e5-aafe29954d00   0          true    Running
+app-web-779f5894fc-758mc   <none>   4     true       ce652557-a7ef-4b2f-9486-6d7049ac2c3c   0          true    Running
+app-web-779f5894fc-tgc7h   <none>   4     true       d1d99521-4be1-45e2-ba56-bf913d723c79   0          true    Running
+requests=170 failed=0
+command terminated with exit code 143
+traffic:
+  779f5894fc/v4: 100

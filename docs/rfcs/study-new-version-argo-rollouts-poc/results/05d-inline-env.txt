@@ -1,0 +1,37 @@
+## 5d. inline env change in the template during the paused canary (today's env-set path)
+deployment.apps/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=664bb65648 currentPodHash=cf769b69c replicas=4 ready=4 weight=
+app-web-5ccb95fbdc   0     <none>   Rollout
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   3     3        Rollout
+app-web-67d7f659bd   0     <none>   Rollout
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-847974f848   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-c878775f7    0     <none>   Rollout
+app-web-cf769b69c    1     1        Rollout
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=664bb65648 currentPodHash=cf769b69c replicas=4 ready=4 weight=
+app-web-5ccb95fbdc   0     <none>   Rollout
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   3     3        Rollout
+app-web-67d7f659bd   0     <none>   Rollout
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-847974f848   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-c878775f7    0     <none>   Rollout
+app-web-cf769b69c    1     1        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-cf769b69c-fwpgl    cf769b69c    4     false      da810eea-2a98-4e8c-a06e-da0ea7bb4cd4   0          true    Running
+app-web-664bb65648-pjzcp   664bb65648   3     true       3ed84f64-16ef-4098-8af4-c510055806b5   0          true    Running
+app-web-664bb65648-rzrvd   664bb65648   3     true       79ffc981-8549-49e9-ba23-98ec7211d7ae   0          true    Running
+app-web-664bb65648-fcx45   664bb65648   3     true       a5ea6407-ff02-48df-b3f2-5a51b4f4c883   0          true    Running
+  pod/app-web-664bb65648-fcx45 BAR= TSURU_APPVERSION=3
+  pod/app-web-664bb65648-pjzcp BAR= TSURU_APPVERSION=3
+  pod/app-web-664bb65648-rzrvd BAR= TSURU_APPVERSION=3
+  pod/app-web-cf769b69c-fwpgl BAR=1 TSURU_APPVERSION=4
+requests=112 failed=0
+command terminated with exit code 143

@@ -1,0 +1,54 @@
+## 5a. setup: stable v3 with envFrom ConfigMap app-web-env (FOO=one); each new revision promoted at once
+configmap/app-web-env created
+rollout.argoproj.io/app-web patched
+deployment.apps/app-web patched
+rollout.argoproj.io/app-web patched
+## 5b. canary v4 paused at 25%
+deployment.apps/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=664bb65648 currentPodHash=5ccb95fbdc replicas=4 ready=4 weight=
+app-web-5ccb95fbdc   1     1        Rollout
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   3     3        Rollout
+app-web-67d7f659bd   0     <none>   Rollout
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    0     <none>   Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-5ccb95fbdc-vq2tc   5ccb95fbdc   4     false      0daffe07-83bb-4f4c-a9c4-9ff1e11c3bc0   0          true    Running
+app-web-664bb65648-7hxvm   664bb65648   3     true       079b1e82-e050-41c7-926f-df68fd8d4a89   0          true    Running
+app-web-664bb65648-md7rf   664bb65648   3     true       582f2b90-9dfc-4619-aaa4-fdd5f03d2c8f   0          true    Running
+app-web-664bb65648-sp6gj   664bb65648   3     true       92887ffb-1b08-4142-9783-aa452de044e8   0          true    Running
+  pod/app-web-5ccb95fbdc-vq2tc hash=5ccb95fbdc FOO=one TSURU_APPVERSION=4
+  pod/app-web-664bb65648-7hxvm hash=664bb65648 FOO=one TSURU_APPVERSION=3
+  pod/app-web-664bb65648-md7rf hash=664bb65648 FOO=one TSURU_APPVERSION=3
+  pod/app-web-664bb65648-sp6gj hash=664bb65648 FOO=one TSURU_APPVERSION=3
+
+## 5c. env-set FOO=two in the ConfigMap, then spec.restartAt=now (no template change)
+configmap/app-web-env patched
+rollout.argoproj.io/app-web patched
+status.restartedAt=2027-01-02T12:12:53Z after 36s
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=664bb65648 currentPodHash=5ccb95fbdc replicas=4 ready=4 weight=
+app-web-5ccb95fbdc   1     1        Rollout
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   3     3        Rollout
+app-web-67d7f659bd   0     <none>   Rollout
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    0     <none>   Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-5ccb95fbdc-tlxb9   5ccb95fbdc   4     false      2ec41bca-af21-4f62-b18b-edc97adc5a4d   0          true    Running
+app-web-664bb65648-pjzcp   664bb65648   3     true       3ed84f64-16ef-4098-8af4-c510055806b5   0          true    Running
+app-web-664bb65648-rzrvd   664bb65648   3     true       79ffc981-8549-49e9-ba23-98ec7211d7ae   0          true    Running
+app-web-664bb65648-fcx45   664bb65648   3     true       a5ea6407-ff02-48df-b3f2-5a51b4f4c883   0          true    Running
+  pod/app-web-5ccb95fbdc-tlxb9 hash=5ccb95fbdc FOO=two TSURU_APPVERSION=4
+  pod/app-web-664bb65648-fcx45 hash=664bb65648 FOO=two TSURU_APPVERSION=3
+  pod/app-web-664bb65648-pjzcp hash=664bb65648 FOO=two TSURU_APPVERSION=3
+  pod/app-web-664bb65648-rzrvd hash=664bb65648 FOO=two TSURU_APPVERSION=3
+requests=479 failed=0
+command terminated with exit code 143

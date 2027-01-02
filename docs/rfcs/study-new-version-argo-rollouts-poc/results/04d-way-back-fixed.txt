@@ -1,0 +1,61 @@
+## 4c. setup again: Rollout over the Deployment, then one promoted deploy (v5) so the template has no is-routable label
+rollout.argoproj.io/app-web created
+deployment.apps/app-web patched
+rollout.argoproj.io/app-web patched
+phase=Healthy msg= step=2 paused= pauseConds= abort= stableRS=66dc56b94 currentPodHash=66dc56b94 replicas=4 ready=4 weight=
+app-web-5ccb95fbdc   0     <none>   Deployment
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   0     <none>   Deployment
+app-web-66dc56b94    4     4        Rollout
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-7647d9b44    0     <none>   Rollout
+app-web-779f5894fc   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-847974f848   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-cf769b69c    0     <none>   Deployment
+app-web-d9bfc68c     0     <none>   Deployment
+deployment replicas=0
+NAME                      HASH        VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-66dc56b94-jhhhg   66dc56b94   5     true       9396eb61-09bb-4753-9392-03da5d7f2570   0          true    Running
+app-web-66dc56b94-qgm5k   66dc56b94   5     true       b3ddc9db-a7f7-4180-b606-6ad05643c9a5   0          true    Running
+app-web-66dc56b94-qljqb   66dc56b94   5     true       c1e253b8-f2b9-4ec4-9d45-bc0087acb405   0          true    Running
+app-web-66dc56b94-sn2fs   66dc56b94   5     true       e4edf4d4-8452-4d82-b9a6-6df4cc5fb180   0          true    Running
+
+## 4d. way back, fixed order
+step 1: stop the Argo controller 09:21:15
+step 2: Deployment replicas=4 and is-routable=true in the template 09:21:16
+deployment.apps/app-web patched
+deployment ready 09:21:17
+NAME                       HASH        VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-66dc56b94-jhhhg    66dc56b94   5     true       9396eb61-09bb-4753-9392-03da5d7f2570   0          true    Running
+app-web-66dc56b94-qgm5k    66dc56b94   5     true       b3ddc9db-a7f7-4180-b606-6ad05643c9a5   0          true    Running
+app-web-66dc56b94-qljqb    66dc56b94   5     true       c1e253b8-f2b9-4ec4-9d45-bc0087acb405   0          true    Running
+app-web-66dc56b94-sn2fs    66dc56b94   5     true       e4edf4d4-8452-4d82-b9a6-6df4cc5fb180   0          true    Running
+app-web-655c698fdb-n5z68   <none>      5     true       49615ced-8372-4db1-8d04-7e82d1ac7c47   0          true    Running
+app-web-655c698fdb-m7vgw   <none>      5     true       bab39f45-1efb-4479-89b4-24143efc310f   0          true    Running
+app-web-655c698fdb-7lcfp   <none>      5     true       be909e65-dfe5-410a-8cc7-cb5cf4e6f830   0          true    Running
+app-web-655c698fdb-tqg2v   <none>      5     true       da22afbc-16a6-4614-a886-bcfa9a9ca8f5   0          true    Running
+traffic with both:
+  66dc56b94/v5: 100
+step 3: delete the Rollout (background cascade deletes its ReplicaSets) 09:21:17
+rollout.argoproj.io "app-web" deleted from poc namespace
+app-web-655c698fdb   4     4        Deployment
+NAME                       HASH     VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-655c698fdb-n5z68   <none>   5     true       49615ced-8372-4db1-8d04-7e82d1ac7c47   0          true    Running
+app-web-655c698fdb-m7vgw   <none>   5     true       bab39f45-1efb-4479-89b4-24143efc310f   0          true    Running
+app-web-655c698fdb-7lcfp   <none>   5     true       be909e65-dfe5-410a-8cc7-cb5cf4e6f830   0          true    Running
+app-web-655c698fdb-tqg2v   <none>   5     true       da22afbc-16a6-4614-a886-bcfa9a9ca8f5   0          true    Running
+requests=325 failed=0
+command terminated with exit code 143
+traffic:
+  655c698fdb/v5: 100
+step 4: start the Argo controller again (in a real removal, uninstall it instead)
+scale events:
+2027-01-02T12:21:06Z   app-web                    ScalingReplicaSet                 Scaled down ReplicaSet app-web-7647d9b44 (revision 1) from 2 to 1
+2027-01-02T12:21:06Z   app-web                    ScalingReplicaSet                 Scaled up ReplicaSet app-web-66dc56b94 (revision 2) from 1 to 3
+2027-01-02T12:21:06Z   app-web                    ScalingReplicaSet                 Scaled down ReplicaSet app-web-7647d9b44 (revision 1) from 3 to 2
+2027-01-02T12:21:07Z   app-web                    ScalingReplicaSet                 Scaled down ReplicaSet app-web-7647d9b44 (revision 1) from 1 to 0
+2027-01-02T12:21:07Z   app-web                    ScalingReplicaSet                 Scaled up ReplicaSet app-web-66dc56b94 (revision 2) from 3 to 4
+2027-01-02T12:21:16Z   app-web                    ScalingReplicaSet                 Scaled up replica set app-web-655c698fdb from 0 to 4

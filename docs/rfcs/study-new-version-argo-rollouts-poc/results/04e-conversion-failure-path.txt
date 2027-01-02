@@ -1,0 +1,119 @@
+## 4e. failure path of the conversion: the Deployment template still has is-routable=true, Argo controller running
+rollout.argoproj.io/app-web created
+rollout healthy, deployment replicas=0
+step 1: scale the Deployment to 4 09:24:16
+deployment.apps/app-web scaled
+deployment ready 09:24:16
+30s later: deployment replicas=0 ready=
+step 2: delete the Rollout (background cascade) 09:24:46
+rollout.argoproj.io "app-web" deleted from poc namespace
+requests=379 failed=23
+command terminated with exit code 143
+traffic:
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+wget: can't connect to remote host (10.96.52.41): Connection refused
+  FAIL: 100
+scale events:
+2027-01-02T12:24:08Z   app-web                    ScalingReplicaSet                 Scaled down replica set app-web-655c698fdb from 2 to 1
+2027-01-02T12:24:08Z   app-web                    ScalingReplicaSet                 Scaled down replica set app-web-655c698fdb from 3 to 2
+2027-01-02T12:24:08Z   app-web                    ScalingReplicaSet                 Scaled down replica set app-web-655c698fdb from 4 to 3
+2027-01-02T12:24:16Z   app-web                    ScalingReplicaSet                 Scaled up replica set app-web-655c698fdb from 0 to 4
+2027-01-02T12:24:16Z   app-web                    ScalingReplicaSet                 (combined from similar events): Scaled down replica set app-web-655c698fdb from 4 to 0
