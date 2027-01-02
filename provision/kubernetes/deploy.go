@@ -1056,7 +1056,7 @@ type serviceManager struct {
 
 var _ servicecommon.ServiceManager = &serviceManager{}
 
-func (m *serviceManager) CleanupServices(ctx context.Context, a *appTypes.App, deployedVersion int, preserveOldVersions bool) error {
+func (m *serviceManager) CleanupServices(ctx context.Context, a *appTypes.App, deployedVersion int) error {
 	depGroups, err := deploymentsDataForApp(ctx, m.client, a)
 	if err != nil {
 		return err
@@ -1080,8 +1080,7 @@ func (m *serviceManager) CleanupServices(ctx context.Context, a *appTypes.App, d
 	multiErrors := tsuruErrors.NewMultiError()
 	for _, depsData := range depGroups.versioned {
 		for _, depData := range depsData {
-			toKeep := (depData.isBase && depData.version == baseVersion) || preserveOldVersions
-			if toKeep {
+			if depData.isBase && depData.version == baseVersion {
 				processInUse[depData.process] = struct{}{}
 				versionInUse[processVersionKey{
 					process: depData.process,
@@ -1480,12 +1479,10 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		Prefix: tsuruLabelPrefix,
 	})
 
-	depArgs, err := m.baseDeploymentArgs(ctx, opts.App, opts.ProcessName, opts.Labels, opts.Version, opts.PreserveVersions)
-	if err != nil {
-		return err
-	}
+	opts.Labels.SetIsRoutable()
+	depName := deploymentNameForAppBase(opts.App, opts.ProcessName)
 
-	oldDep, err := m.client.AppsV1().Deployments(ns).Get(ctx, depArgs.name, metav1.GetOptions{})
+	oldDep, err := m.client.AppsV1().Deployments(ns).Get(ctx, depName, metav1.GetOptions{})
 	if err != nil {
 		if !k8sErrors.IsNotFound(err) {
 			return errors.WithStack(err)
@@ -1501,29 +1498,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		return errors.WithStack(err)
 	}
 
-	if opts.OverrideVersions {
-		var deps *appsv1.DeploymentList
-		processSelector := fmt.Sprintf("tsuru.io/app-name=%s, tsuru.io/app-process=%s, tsuru.io/is-routable=true", opts.App.Name, opts.ProcessName)
-		deps, err = m.client.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{
-			LabelSelector: processSelector,
-		})
-		if err != nil && !k8sErrors.IsNotFound(err) {
-			return errors.WithStack(err)
-		}
-		totalReplicas := 0
-		if deps != nil {
-			for _, dep := range deps.Items {
-				if dep.Spec.Replicas != nil {
-					totalReplicas += int(*dep.Spec.Replicas)
-				}
-			}
-			if totalReplicas > 0 {
-				opts.Replicas = totalReplicas
-			}
-		}
-	}
-
-	secretName := appSecretPrefix + depArgs.name
+	secretName := appSecretPrefix + depName
 
 	ensureAppSecretOptions := &ensureAppSecretOptions{
 		writer:     m.writer,
@@ -1542,7 +1517,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 
 	changed, newDep, labels, err := createAppDeployment(ctx, &createAppDeploymentOptions{
 		client:        m.client,
-		depName:       depArgs.name,
+		depName:       depName,
 		secretName:    secret.Name,
 		oldDeployment: oldDep,
 		app:           opts.App,
@@ -1550,7 +1525,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		version:       opts.Version,
 		replicas:      opts.Replicas,
 		labels:        opts.Labels,
-		selector:      depArgs.selector,
+		selector:      opts.Labels.ToBaseSelector(),
 		secret:        secret,
 	})
 	if err != nil {
@@ -1641,7 +1616,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 	}
 	fmt.Fprint(m.writer, "\n")
 	streamfmt.FprintlnSectionf(m.writer, "Ensuring services [%s]", opts.ProcessName)
-	err = m.ensureServices(ctx, opts.App, opts.ProcessName, labels, opts.Version, backendCfgexists, opts.PreserveVersions)
+	err = m.ensureServices(ctx, opts.App, opts.ProcessName, labels, opts.Version, backendCfgexists)
 	if err != nil {
 		return err
 	}
@@ -1657,68 +1632,6 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 	}
 
 	return nil
-}
-
-type baseDepArgs struct {
-	name     string
-	selector map[string]string
-	baseDep  *deploymentInfo
-}
-
-func (m *serviceManager) baseDeploymentArgs(ctx context.Context, a *appTypes.App, process string, labels *provision.LabelSet, version appTypes.AppVersion, preserveVersions bool) (baseDepArgs, error) {
-	var result baseDepArgs
-	if !preserveVersions {
-		labels.SetIsRoutable()
-		result.name = deploymentNameForAppBase(a, process)
-		result.selector = labels.ToBaseSelector()
-		return result, nil
-	}
-
-	depData, err := deploymentsDataForProcess(ctx, m.client, a, process)
-	if err != nil {
-		return result, err
-	}
-
-	result.baseDep = &depData.base
-
-	if versionDeps, ok := depData.versioned[version.Version()]; ok {
-		if len(versionDeps) != 1 {
-			var names []string
-			for _, vd := range versionDeps {
-				names = append(names, vd.dep.Name)
-			}
-			return result, errors.Errorf("more than one deployment for the same app version found: %v", names)
-		}
-		versionDep := versionDeps[0]
-		if versionDep.isRoutable {
-			labels.SetIsRoutable()
-		}
-		if !versionDep.isBase {
-			labels.ReplaceIsIsolatedRunWithNew()
-		}
-		result.name = versionDep.dep.Name
-		result.selector = versionDep.dep.Spec.Selector.MatchLabels
-		return result, nil
-	}
-
-	baseVersion, err := baseVersionForApp(ctx, m.client, a)
-	if err != nil {
-		return result, err
-	}
-
-	if depData.base.dep != nil || (baseVersion != 0 && baseVersion != version.Version()) {
-		labels.ReplaceIsIsolatedRunWithNew()
-		result.name = deploymentNameForApp(a, process, version.Version())
-		result.selector = labels.ToVersionSelector()
-		return result, nil
-	}
-
-	if depData.count == 0 {
-		labels.SetIsRoutable()
-	}
-	result.name = deploymentNameForAppBase(a, process)
-	result.selector = labels.ToBaseSelector()
-	return result, nil
 }
 
 type svcCreateData struct {
@@ -1747,7 +1660,7 @@ func syncServiceAnnotations(app *appTypes.App, svcData *svcCreateData) {
 	}
 }
 
-func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, process string, labels *provision.LabelSet, currentVersion appTypes.AppVersion, backendCRD, preserveOldVersions bool) error {
+func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, process string, labels *provision.LabelSet, currentVersion appTypes.AppVersion, backendCRD bool) error {
 	ns, err := m.client.AppNamespace(ctx, a)
 	if err != nil {
 		return err
@@ -1783,12 +1696,6 @@ func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, pr
 	createVersionedSvcs, err := m.client.EnableVersionedServices()
 	if err != nil {
 		return err
-	}
-	for versionNumber := range depData.versioned {
-		if versionNumber != baseVersion && preserveOldVersions {
-			createVersionedSvcs = true
-			break
-		}
 	}
 
 	for versionNumber, depInfo := range depData.versioned {
@@ -1827,11 +1734,6 @@ func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, pr
 
 		labels := versionLabels.DeepCopy()
 		labels.SetVersion(versionNumber)
-		if depInfo[0].isBase {
-			labels.ReplaceIsIsolatedNewRunWithBase()
-		} else {
-			labels.ReplaceIsIsolatedRunWithNew()
-		}
 
 		if createVersionedSvcs {
 			svcsToCreate = append(svcsToCreate, svcCreateData{

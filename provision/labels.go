@@ -220,20 +220,6 @@ func (s *LabelSet) without(key string) *LabelSet {
 	return ns
 }
 
-func (s *LabelSet) ReplaceIsIsolatedRunWithNew() {
-	if !s.hasLabel(labelIsIsolatedRunNew) {
-		s.Labels[labelIsIsolatedRunNew] = s.Labels[labelIsIsolatedRun]
-	}
-	delete(s.Labels, labelIsIsolatedRun)
-}
-
-func (s *LabelSet) ReplaceIsIsolatedNewRunWithBase() {
-	if !s.hasLabel(labelIsIsolatedRun) {
-		s.Labels[labelIsIsolatedRun] = s.Labels[labelIsIsolatedRunNew]
-	}
-	delete(s.Labels, labelIsIsolatedRunNew)
-}
-
 func (s *LabelSet) JobName() string {
 	return s.getLabel(LabelJobName)
 }

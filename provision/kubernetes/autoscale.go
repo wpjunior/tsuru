@@ -292,22 +292,6 @@ func (p *kubernetesProvisioner) deleteAllAutoScale(ctx context.Context, a *appTy
 	return nil
 }
 
-func (p *kubernetesProvisioner) deleteHPAByVersionAndProcess(ctx context.Context, a *appTypes.App, process string, version int) error {
-	scaleSpecs, err := p.GetAutoScale(ctx, a)
-	if err != nil {
-		return err
-	}
-	for _, spec := range scaleSpecs {
-		if strings.Compare(process, spec.Process) == 0 && spec.Version == version {
-			err = p.RemoveAutoScale(ctx, a, spec.Process)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func (p *kubernetesProvisioner) RemoveAutoScale(ctx context.Context, a *appTypes.App, process string) error {
 	client, err := clusterForPool(ctx, a.Pool)
 	if err != nil {
@@ -339,41 +323,10 @@ func (p *kubernetesProvisioner) RemoveAutoScale(ctx context.Context, a *appTypes
 	return nil
 }
 
+// SwapAutoScale does nothing, because the autoscale of an app targets all of
+// its versions.
 func (p *kubernetesProvisioner) SwapAutoScale(ctx context.Context, a *appTypes.App, versionStr string) error {
-	version, _ := strconv.Atoi(versionStr)
-	return p.swapAutoScale(ctx, a, version)
-}
-
-func (p *kubernetesProvisioner) swapAutoScale(ctx context.Context, a *appTypes.App, version int) error {
-	client, err := clusterForPool(ctx, a.Pool)
-	if err != nil {
-		return err
-	}
-
-	depGroups, err := deploymentsDataForApp(ctx, client, a)
-	if err != nil {
-		return err
-	}
-	if _, ok := depGroups.versioned[version]; !ok {
-		return errors.New("could not swap the autoscale, make sure the version provided is currently deployed")
-	}
-
-	scaleSpecs, err := p.GetAutoScale(ctx, a)
-	if err != nil {
-		return err
-	}
-	if len(scaleSpecs) == 0 {
-		return errors.New("Cannot swap the autoscale, make sure the app has an autoscale configured")
-	}
-	multiErr := tsuruErrors.NewMultiError()
-	for _, spec := range scaleSpecs {
-		spec.Version = version
-		err := setAutoScale(ctx, client, a, spec, true)
-		if err != nil {
-			multiErr.Add(err)
-		}
-	}
-	return multiErr.ToError()
+	return nil
 }
 
 func removeKEDAScaleObject(ctx context.Context, client *ClusterClient, ns string, scaledObjectName string) error {
@@ -404,32 +357,13 @@ func (p *kubernetesProvisioner) SetAutoScale(ctx context.Context, a *appTypes.Ap
 	if err != nil {
 		return err
 	}
-	return setAutoScale(ctx, client, a, spec, false)
+	return setAutoScale(ctx, client, a, spec)
 }
 
-func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, spec provTypes.AutoScaleSpec, preserveVersions bool) error {
+func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, spec provTypes.AutoScaleSpec) error {
 	depInfo, err := minimumAutoScaleVersion(ctx, client, a, spec.Process)
 	if err != nil {
 		return err
-	}
-	if preserveVersions {
-		depGroups, err := deploymentsDataForApp(ctx, client, a)
-		if err != nil {
-			return err
-		}
-		if deps, ok := depGroups.versioned[spec.Version]; ok {
-			for _, dep := range deps {
-				// Only consider deployments for the same process
-				if spec.Process != "" && dep.process != spec.Process {
-					continue
-				}
-				if dep.replicas > 0 {
-					depInfo.version = dep.version
-					depInfo.isBase = dep.isBase
-					break
-				}
-			}
-		}
 	}
 
 	labels, err := provision.ServiceLabels(ctx, provision.ServiceLabelsOpts{
@@ -455,7 +389,7 @@ func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, s
 			return errors.Errorf("cannot configure schedule/prometheus autoscale: KEDA is not installed in the cluster (missing CRD %s)", kedaCRDName)
 		}
 
-		err = setKEDAAutoscale(ctx, client, spec, a, depInfo, hpaName, labels, preserveVersions)
+		err = setKEDAAutoscale(ctx, client, spec, a, depInfo, hpaName, labels)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -530,9 +464,6 @@ func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, s
 	}
 
 	if existingHPA != nil {
-		if preserveVersions && !depInfo.isBase {
-			hpa.Spec.ScaleTargetRef.Name = provision.AppProcessName(a, depInfo.process, depInfo.version, "")
-		}
 		hpa.ResourceVersion = existingHPA.ResourceVersion
 		_, err = client.AutoscalingV2().HorizontalPodAutoscalers(ns).Update(ctx, hpa, metav1.UpdateOptions{})
 	} else {
@@ -545,7 +476,7 @@ func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, s
 	return nil
 }
 
-func setKEDAAutoscale(ctx context.Context, client *ClusterClient, spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo *deploymentInfo, hpaName string, labels *provision.LabelSet, preserveVersions bool) error {
+func setKEDAAutoscale(ctx context.Context, client *ClusterClient, spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo *deploymentInfo, hpaName string, labels *provision.LabelSet) error {
 	kedaClient, err := KEDAClientForConfig(client.restConfig)
 	if err != nil {
 		return err
@@ -562,7 +493,7 @@ func setKEDAAutoscale(ctx context.Context, client *ClusterClient, spec provTypes
 		return errors.WithStack(err)
 	}
 
-	expectedKEDAScaledObject, err := newKEDAScaledObject(spec, a, depInfo, ns, hpaName, labels, preserveVersions)
+	expectedKEDAScaledObject, err := newKEDAScaledObject(spec, a, depInfo, ns, hpaName, labels)
 	if err != nil {
 		return err
 	}
@@ -581,7 +512,7 @@ func setKEDAAutoscale(ctx context.Context, client *ClusterClient, spec provTypes
 	return err
 }
 
-func newKEDAScaledObject(spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo *deploymentInfo, ns string, hpaName string, labels *provision.LabelSet, preserveVersions bool) (*kedav1alpha1.ScaledObject, error) {
+func newKEDAScaledObject(spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo *deploymentInfo, ns string, hpaName string, labels *provision.LabelSet) (*kedav1alpha1.ScaledObject, error) {
 	kedaTriggers := []kedav1alpha1.ScaleTriggers{}
 
 	if spec.AverageCPU != "" {
@@ -641,9 +572,6 @@ func newKEDAScaledObject(spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo 
 	}
 
 	targetRefName := depInfo.dep.Name
-	if preserveVersions && !depInfo.isBase {
-		targetRefName = provision.AppProcessName(a, depInfo.process, depInfo.version, "")
-	}
 	return &kedav1alpha1.ScaledObject{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        hpaName,
@@ -943,7 +871,7 @@ func ensureHPA(ctx context.Context, client *ClusterClient, a *appTypes.App, proc
 		if spec.Process != process {
 			continue
 		}
-		err = setAutoScale(ctx, client, a, spec, true)
+		err = setAutoScale(ctx, client, a, spec)
 		if err != nil && err != errNoDeploy {
 			multiErr.Add(err)
 		}
@@ -975,31 +903,6 @@ func allVPAsForApp(ctx context.Context, clusterClient *ClusterClient, vpaClient 
 	return existingVPAs, nil
 }
 
-func vpasForVersion(ctx context.Context, clusterClient *ClusterClient, vpaClient vpaclientset.Interface, a *appTypes.App, version int) (*vpav1.VerticalPodAutoscalerList, error) {
-	ns, err := clusterClient.AppNamespace(ctx, a)
-	if err != nil {
-		return nil, err
-	}
-	ls, err := provision.ServiceLabels(ctx, provision.ServiceLabelsOpts{
-		App: a,
-		ServiceLabelExtendedOpts: provision.ServiceLabelExtendedOpts{
-			Prefix: tsuruLabelPrefix,
-		},
-		Version: version,
-	})
-	if err != nil {
-		return nil, err
-	}
-	vpasForVersion, err := vpaClient.AutoscalingV1().VerticalPodAutoscalers(ns).List(ctx, metav1.ListOptions{
-		LabelSelector: labels.SelectorFromSet(labels.Set(ls.ToHPASelector())).String(),
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return vpasForVersion, nil
-}
-
 func deleteAllVPA(ctx context.Context, client *ClusterClient, a *appTypes.App) error {
 	vpaCli, err := VPAClientForConfig(client.RestConfig())
 	if err != nil {
@@ -1021,28 +924,5 @@ func deleteAllVPA(ctx context.Context, client *ClusterClient, a *appTypes.App) e
 			}
 		}
 	}
-	return nil
-}
-
-func deleteVPAsByVersion(ctx context.Context, client *ClusterClient, a *appTypes.App, version int) error {
-	vpaCli, err := VPAClientForConfig(client.RestConfig())
-	if err != nil {
-		return err
-	}
-	vpaList, err := vpasForVersion(ctx, client, vpaCli, a, version)
-	if err != nil {
-		if k8sErrors.IsNotFound(err) {
-			return nil
-		}
-		return err
-	}
-
-	for _, vpa := range vpaList.Items {
-		err = vpaCli.AutoscalingV1().VerticalPodAutoscalers(vpa.Namespace).Delete(ctx, vpa.Name, metav1.DeleteOptions{})
-		if err != nil && !k8sErrors.IsNotFound(err) {
-			return errors.WithStack(err)
-		}
-	}
-
 	return nil
 }

@@ -82,14 +82,13 @@ func (s *S) TearDownTest(c *check.C) {
 }
 
 type managerCall struct {
-	action           string
-	app              *appTypes.App
-	processName      string
-	version          appTypes.AppVersion
-	versionNumber    int
-	labels           *provision.LabelSet
-	replicas         int
-	preserveVersions bool
+	action        string
+	app           *appTypes.App
+	processName   string
+	version       appTypes.AppVersion
+	versionNumber int
+	labels        *provision.LabelSet
+	replicas      int
 }
 
 type recordManager struct {
@@ -119,13 +118,12 @@ func (m *recordManager) CurrentLabels(ctx context.Context, a *appTypes.App, proc
 
 func (m *recordManager) DeployService(ctx context.Context, opts DeployServiceOpts) error {
 	call := managerCall{
-		action:           "deploy",
-		processName:      opts.ProcessName,
-		version:          opts.Version,
-		labels:           opts.Labels,
-		replicas:         opts.Replicas,
-		app:              opts.App,
-		preserveVersions: opts.PreserveVersions,
+		action:      "deploy",
+		processName: opts.ProcessName,
+		version:     opts.Version,
+		labels:      opts.Labels,
+		replicas:    opts.Replicas,
+		app:         opts.App,
 	}
 	m.calls = append(m.calls, call)
 	if m.deployErrMap != nil {
@@ -134,12 +132,11 @@ func (m *recordManager) DeployService(ctx context.Context, opts DeployServiceOpt
 	return nil
 }
 
-func (m *recordManager) CleanupServices(ctx context.Context, a *appTypes.App, versionNumber int, preserveVersions bool) error {
+func (m *recordManager) CleanupServices(ctx context.Context, a *appTypes.App, versionNumber int) error {
 	call := managerCall{
-		action:           "cleanup",
-		app:              a,
-		versionNumber:    versionNumber,
-		preserveVersions: preserveVersions,
+		action:        "cleanup",
+		app:           a,
+		versionNumber: versionNumber,
 	}
 	m.calls = append(m.calls, call)
 	return nil

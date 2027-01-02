@@ -78,7 +78,7 @@ func TestDeploymentNameForApp(t *testing.T) {
 	for i, tt := range tests {
 		t.Run(fmt.Sprintf("Test %d", i), func(t *testing.T) {
 			a := provisiontest.NewFakeApp(tt.name, "plat", 1)
-			require.Equal(t, tt.expected, deploymentNameForApp(a, tt.process, tt.version))
+			require.Equal(t, tt.expected, serviceNameForApp(a, tt.process, tt.version))
 		})
 	}
 }

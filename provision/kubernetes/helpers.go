@@ -12,7 +12,6 @@ import (
 	"io"
 	"maps"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -66,10 +65,6 @@ func serviceAccountNameForApp(a *appTypes.App) string {
 func serviceAccountNameForJob(j jobTypes.Job) string {
 	name := provision.ValidKubeName(j.Name)
 	return fmt.Sprintf("job-%s", name)
-}
-
-func deploymentNameForApp(a *appTypes.App, process string, version int) string {
-	return provision.AppProcessName(a, process, version, "")
 }
 
 func deploymentNameForAppBase(a *appTypes.App, process string) string {
@@ -1215,39 +1210,6 @@ func crdExists(ctx context.Context, client *ClusterClient, crdName string) (bool
 		return false, err
 	}
 	return true, nil
-}
-
-func ignoreBaseDep(versionedGroup map[int][]deploymentInfo) {
-	isBaseAndIsStopped := func(depData deploymentInfo) bool {
-		if depData.replicas == 0 {
-			if state, ok := depData.dep.Labels["tsuru.io/is-stopped"]; ok && depData.isBase {
-				if stopped, _ := strconv.ParseBool(state); stopped {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	filterDeploymentInfo := func(deps []deploymentInfo) []deploymentInfo {
-		newDeps := []deploymentInfo{}
-		for _, depData := range deps {
-			if isBaseAndIsStopped(depData) {
-				continue
-			}
-			newDeps = append(newDeps, depData)
-		}
-		return newDeps
-	}
-
-	for versionNum, deps := range versionedGroup {
-		newDeps := filterDeploymentInfo(deps)
-
-		if len(newDeps) > 0 {
-			versionedGroup[versionNum] = newDeps
-		} else {
-			delete(versionedGroup, versionNum)
-		}
-	}
 }
 
 func topologySpreadConstraints(labels map[string]string, topologySpreadConstraintRule string) ([]apiv1.TopologySpreadConstraint, error) {

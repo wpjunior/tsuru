@@ -45,8 +45,6 @@ type pipelineArgs struct {
 	newVersion       appTypes.AppVersion
 	newVersionSpec   ProcessSpec
 	event            *event.Event
-	preserveVersions bool
-	overrideVersions bool
 }
 
 type labelReplicas struct {
@@ -58,17 +56,15 @@ type ServiceManager interface {
 	RemoveService(ctx context.Context, a *appTypes.App, processName string, versionNumber int) error
 	CurrentLabels(ctx context.Context, a *appTypes.App, processName string, versionNumber int) (*provision.LabelSet, *int32, error)
 	DeployService(ctx context.Context, o DeployServiceOpts) error
-	CleanupServices(ctx context.Context, a *appTypes.App, versionNumber int, preserveOldVersions bool) error
+	CleanupServices(ctx context.Context, a *appTypes.App, versionNumber int) error
 }
 
 type DeployServiceOpts struct {
-	App              *appTypes.App
-	ProcessName      string
-	Labels           *provision.LabelSet
-	Replicas         int
-	Version          appTypes.AppVersion
-	PreserveVersions bool
-	OverrideVersions bool
+	App         *appTypes.App
+	ProcessName string
+	Labels      *provision.LabelSet
+	Replicas    int
+	Version     appTypes.AppVersion
 }
 
 // RunServicePipeline runs a pipeline for deploy a service with multiple
@@ -104,13 +100,11 @@ func RunServicePipeline(ctx context.Context, manager ServiceManager, oldVersionN
 	return pipeline.Execute(ctx, &pipelineArgs{
 		manager:          manager,
 		app:              args.App,
-		preserveVersions: args.PreserveVersions,
 		oldVersionNumber: oldVersionNumber,
 		oldVersion:       oldVersion,
 		newVersion:       args.Version,
 		newVersionSpec:   newSpec,
 		event:            args.Event,
-		overrideVersions: args.OverrideVersions,
 	})
 }
 
@@ -128,12 +122,11 @@ func rollbackAddedProcesses(ctx context.Context, args *pipelineArgs, processes m
 			continue
 		}
 		err := args.manager.DeployService(context.Background(), DeployServiceOpts{
-			App:              args.app,
-			ProcessName:      processName,
-			Labels:           oldLabels.labels,
-			Replicas:         oldLabels.realReplicas,
-			Version:          args.oldVersion,
-			PreserveVersions: args.preserveVersions,
+			App:         args.app,
+			ProcessName: processName,
+			Labels:      oldLabels.labels,
+			Replicas:    oldLabels.realReplicas,
+			Version:     args.oldVersion,
 		})
 		if err != nil {
 			errors.Add(fmt.Errorf("error rolling back updated service for %s[%s] [version %d]: %+v", args.app.Name, processName, args.oldVersionNumber, err))
@@ -239,13 +232,11 @@ var updateServices = &action.Action{
 		for _, processName := range toDeployProcesses {
 			labels := newLabelsMap[processName]
 			err = args.manager.DeployService(ctx.Context, DeployServiceOpts{
-				App:              args.app,
-				ProcessName:      processName,
-				Labels:           labels.labels,
-				Replicas:         labels.realReplicas,
-				Version:          args.newVersion,
-				PreserveVersions: args.preserveVersions,
-				OverrideVersions: args.overrideVersions,
+				App:         args.app,
+				ProcessName: processName,
+				Labels:      labels.labels,
+				Replicas:    labels.realReplicas,
+				Version:     args.newVersion,
 			})
 			if err != nil {
 				break
@@ -289,7 +280,7 @@ var removeOldServices = &action.Action{
 		if err != nil {
 			log.Errorf("ignored error removing old services for app %s: %+v", args.app.Name, err)
 		}
-		err = args.manager.CleanupServices(ctx.Context, args.app, args.newVersion.Version(), args.preserveVersions)
+		err = args.manager.CleanupServices(ctx.Context, args.app, args.newVersion.Version())
 		if err != nil {
 			log.Errorf("ignored error cleaning up services for app %s: %+v", args.app.Name, err)
 		}
