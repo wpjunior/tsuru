@@ -43,6 +43,7 @@ const (
 	annotationStableVersion   = tsuruLabelPrefix + "stable-version"
 	annotationCanaryVersion   = tsuruLabelPrefix + "canary-version"
 	annotationStoppedReplicas = tsuruLabelPrefix + "stopped-replicas"
+	annotationUnits           = tsuruLabelPrefix + "units"
 )
 
 var rolloutGVR = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "rollouts"}
@@ -75,6 +76,9 @@ type rollout struct {
 		ObservedGeneration         string       `json:"observedGeneration"`
 		WorkloadObservedGeneration string       `json:"workloadObservedGeneration"`
 		RestartedAt                *metav1.Time `json:"restartedAt"`
+		StableRS                   string       `json:"stableRS"`
+		CurrentPodHash             string       `json:"currentPodHash"`
+		CurrentStepIndex           *int         `json:"currentStepIndex"`
 	} `json:"status"`
 }
 
@@ -91,6 +95,14 @@ type rolloutState struct {
 	weight                         int // percent of the pods that run the canary
 	stableRoutable, canaryRoutable bool
 	stoppedReplicas                int // replicas before app stop
+	baseReplicas                   int // replicas of the app without its canary, 0 without a canary
+
+	// autoWeights, when set, makes Argo Rollouts walk these weights with a
+	// pause of autoInterval after each one, and then promote the canary.
+	// tsuru does not read them back, so the next change of the state stops
+	// the walk at the current weight.
+	autoWeights  []int
+	autoInterval time.Duration
 }
 
 func stateFromRollout(ro *rollout) rolloutState {
@@ -103,19 +115,76 @@ func stateFromRollout(ro *rollout) rolloutState {
 		stable:          atoi(ro.Annotations[annotationStableVersion]),
 		canary:          atoi(ro.Annotations[annotationCanaryVersion]),
 		stoppedReplicas: atoi(ro.Annotations[annotationStoppedReplicas]),
+		baseReplicas:    atoi(ro.Annotations[annotationUnits]),
 		stableRoutable:  canary.StableMetadata.Labels[labelIsRoutable] == "true",
 		canaryRoutable:  canary.CanaryMetadata.Labels[labelIsRoutable] == "true",
 	}
 	if ro.Spec.Replicas != nil {
 		st.replicas = *ro.Spec.Replicas
 	}
-	for _, step := range canary.Steps {
-		if step.SetWeight != nil {
+	// The weight is the one of the last setWeight step that Argo Rollouts
+	// reached, or the first one before Argo Rollouts reports a step.
+	last := 0
+	if idx := ro.Status.CurrentStepIndex; idx != nil {
+		last = *idx
+	}
+	for i, step := range canary.Steps {
+		if step.SetWeight != nil && (i <= last || st.weight == 0) {
 			st.weight = *step.SetWeight
+		}
+		if i >= last && st.weight != 0 {
 			break
 		}
 	}
+	// At the end of the steps of an automatic promote, Argo Rollouts
+	// promotes the canary by itself.
+	idx := ro.Status.CurrentStepIndex
+	if st.canary != 0 && idx != nil && len(canary.Steps) > 0 && *idx >= len(canary.Steps) &&
+		ro.Status.StableRS != "" && ro.Status.StableRS == ro.Status.CurrentPodHash &&
+		ro.Status.ObservedGeneration == strconv.FormatInt(ro.Generation, 10) {
+		return rolloutState{stable: st.canary, replicas: st.replicas, stoppedReplicas: st.stoppedReplicas}
+	}
 	return st
+}
+
+// capacity returns the replicas of the app without the extra unit that
+// --new-version adds for the canary.
+func (st rolloutState) capacity() int {
+	if st.baseReplicas > 0 {
+		return st.baseReplicas
+	}
+	return st.replicas
+}
+
+// nextWeights returns the weights of the ladder that step promote still
+// walks, at most one per pod count of the canary. The first step keeps the
+// pod count of a canary that is not routable yet, because it makes the canary
+// routable.
+func (st rolloutState) nextWeights(ladder []int) []int {
+	capacity := st.capacity()
+	_, last := st.units()
+	var weights []int
+	for _, w := range ladder {
+		pods := canaryPods(capacity, w)
+		if pods >= capacity {
+			break
+		}
+		if pods > last || (!st.canaryRoutable && len(weights) == 0 && pods == last) {
+			weights = append(weights, w)
+			last = pods
+		}
+	}
+	return weights
+}
+
+// canaryPods returns the pods of the canary at a weight. Argo Rollouts rounds
+// in the same way and runs at least one canary pod for a weight above 0.
+func canaryPods(replicas, weight int) int {
+	pods := int(math.Round(float64(replicas*weight) / 100))
+	if pods == 0 && weight > 0 && replicas > 0 {
+		pods = 1
+	}
+	return pods
 }
 
 func (st rolloutState) versions() []int {
@@ -128,10 +197,7 @@ func (st rolloutState) versions() []int {
 // units returns the pods of each version. Argo Rollouts rounds the canary in
 // the same way, but it can run one more stable pod (decision 12 of the study).
 func (st rolloutState) units() (stable, canary int) {
-	canary = int(math.Round(float64(st.replicas*st.weight) / 100))
-	if canary == 0 && st.weight > 0 && st.replicas > 0 {
-		canary = 1
-	}
+	canary = canaryPods(st.replicas, st.weight)
 	return st.replicas - canary, canary
 }
 
@@ -158,12 +224,22 @@ func (st rolloutState) patch() map[string]any {
 		annotationStableVersion:   strconv.Itoa(st.stable),
 		annotationCanaryVersion:   nil,
 		annotationStoppedReplicas: nil,
+		annotationUnits:           nil,
 	}
 	steps := []any{}
 	stableRoutable, canaryRoutable := true, true
 	if st.canary != 0 {
 		annotations[annotationCanaryVersion] = strconv.Itoa(st.canary)
 		steps = []any{map[string]any{"setWeight": st.weight}, map[string]any{"pause": map[string]any{}}}
+		if len(st.autoWeights) > 0 {
+			steps = nil
+			for _, w := range st.autoWeights {
+				steps = append(steps, map[string]any{"setWeight": w}, map[string]any{"pause": map[string]any{"duration": fmt.Sprintf("%ds", int(st.autoInterval.Seconds()))}})
+			}
+		}
+		if st.baseReplicas > 0 {
+			annotations[annotationUnits] = strconv.Itoa(st.baseReplicas)
+		}
 		stableRoutable, canaryRoutable = st.stableRoutable, st.canaryRoutable
 	}
 	if st.stoppedReplicas > 0 {
@@ -484,6 +560,7 @@ func prepareRollouts(ctx context.Context, client *ClusterClient, args provision.
 			next = st
 			next.canary = args.Version.Version()
 			next.stableRoutable, next.canaryRoutable = true, false
+			next.baseReplicas = st.replicas
 			next.setUnits(stable, 1)
 		} else {
 			// The new version gets the units of the routable versions.
@@ -588,6 +665,9 @@ func changeRolloutUnits(ctx context.Context, client *ClusterClient, ro *rollout,
 		canary += units
 	case version == st.stable:
 		stable += units
+		if st.baseReplicas > 0 {
+			st.baseReplicas += units
+		}
 	default:
 		return errors.Errorf("version %d is not running", version)
 	}
@@ -660,49 +740,146 @@ func changeRolloutState(ctx context.Context, sm *serviceManager, a *appTypes.App
 }
 
 // removeRolloutVersion removes one version from the Rollouts of an app.
-// Without the stable version, the canary becomes the stable version (promote
-// full). Without the canary, the Deployment gets the template of the stable
-// version back, and Argo Rollouts goes back to the stable pods.
+// Without the stable version, the canary becomes the stable version with the
+// units it had. Without the canary, the stable version gets the units of the
+// app back.
 func removeRolloutVersion(ctx context.Context, sm *serviceManager, a *appTypes.App, version appTypes.AppVersion) error {
 	rollouts, states, err := rolloutVersionState(ctx, sm.client, a, version.Version())
 	if err != nil {
 		return err
 	}
-	for i, st := range states {
+	for _, st := range states {
 		if st.canary == 0 {
 			return errors.Errorf("version %d is the only version of the app", version.Version())
 		}
 		if version.Version() == st.stable && !st.canaryRoutable {
 			return errors.Errorf("version %d is not routable, make it routable before version %d goes away", st.canary, st.stable)
 		}
-		ro := rollouts[i]
-		stable, canary := st.units()
-		next := rolloutState{stable: st.stable, replicas: stable, stoppedReplicas: st.stoppedReplicas}
+	}
+	for i, st := range states {
 		if version.Version() == st.stable {
-			next.stable, next.replicas = st.canary, canary
-			err = patchRollout(ctx, sm.client, ro.Namespace, ro.Name, next.patch())
-			if err == nil {
-				err = patchRollout(ctx, sm.client, ro.Namespace, ro.Name, map[string]any{"status": map[string]any{"promoteFull": true}}, "status")
-			}
+			_, canary := st.units()
+			err = promoteCanary(ctx, sm, rollouts[i], st, canary)
 		} else {
-			// shortcut: tsuru builds the template of the stable version
-			// again. If it differs from the stable pods (a new plan, for
-			// example), Argo Rollouts replaces the stable pods once.
-			var stableVersion appTypes.AppVersion
-			stableVersion, err = servicemanager.AppVersion.VersionByImageOrVersion(ctx, a, strconv.Itoa(st.stable))
-			if err == nil {
-				err = servicecommon.ChangeAppState(ctx, sm, a, ro.process(), servicecommon.ProcessState{}, stableVersion)
-			}
-			if err == nil {
-				err = patchRollout(ctx, sm.client, ro.Namespace, ro.Name, next.patch())
-			}
-		}
-		if err == nil {
-			err = waitRollout(ctx, sm.client, ro.Namespace, ro.Name, nil, sm.writer)
+			err = cancelCanary(ctx, sm, a, rollouts[i], st)
 		}
 		if err != nil {
 			return err
 		}
 	}
 	return sm.CleanupServices(ctx, a, version.Version())
+}
+
+// promoteCanary makes the canary the stable version, with the given replicas.
+// The new stable pods get the routable label before the promotion.
+func promoteCanary(ctx context.Context, sm *serviceManager, ro *rollout, st rolloutState, replicas int) error {
+	streamfmt.FprintlnSectionf(sm.writer, "Promoting version %d of %s to %d units", st.canary, ro.Name, replicas)
+	next := rolloutState{stable: st.canary, replicas: replicas, stoppedReplicas: st.stoppedReplicas}
+	err := patchRollout(ctx, sm.client, ro.Namespace, ro.Name, next.patch())
+	if err == nil {
+		err = patchRollout(ctx, sm.client, ro.Namespace, ro.Name, map[string]any{"status": map[string]any{"promoteFull": true}}, "status")
+	}
+	if err != nil {
+		return err
+	}
+	return waitRollout(ctx, sm.client, ro.Namespace, ro.Name, nil, sm.writer)
+}
+
+// cancelCanary puts the template of the stable version back into the
+// Deployment, so Argo Rollouts goes back to the stable pods, which get the
+// units of the app back.
+func cancelCanary(ctx context.Context, sm *serviceManager, a *appTypes.App, ro *rollout, st rolloutState) error {
+	streamfmt.FprintlnSectionf(sm.writer, "Removing version %d of %s", st.canary, ro.Name)
+	// shortcut: tsuru builds the template of the stable version again. If it
+	// differs from the stable pods (a new plan, for example), Argo Rollouts
+	// replaces the stable pods once.
+	stableVersion, err := servicemanager.AppVersion.VersionByImageOrVersion(ctx, a, strconv.Itoa(st.stable))
+	if err != nil {
+		return err
+	}
+	if err = servicecommon.ChangeAppState(ctx, sm, a, ro.process(), servicecommon.ProcessState{}, stableVersion); err != nil {
+		return err
+	}
+	next := rolloutState{stable: st.stable, replicas: st.capacity(), stoppedReplicas: st.stoppedReplicas}
+	if err = patchRollout(ctx, sm.client, ro.Namespace, ro.Name, next.patch()); err != nil {
+		return err
+	}
+	return waitRollout(ctx, sm.client, ro.Namespace, ro.Name, nil, sm.writer)
+}
+
+// canaryRollouts returns the Rollouts of an app that run a canary.
+func canaryRollouts(ctx context.Context, client *ClusterClient, a *appTypes.App) ([]*rollout, error) {
+	rollouts, err := rolloutsForApp(ctx, client, a)
+	if err != nil {
+		return nil, err
+	}
+	var result []*rollout
+	for _, ro := range rollouts {
+		if stateFromRollout(ro).canary != 0 {
+			result = append(result, ro)
+		}
+	}
+	if len(result) == 0 {
+		return nil, errors.New("the app has no canary version")
+	}
+	return result, nil
+}
+
+// promoteRollouts promotes the canary of an app. A full promote gives the
+// canary all the units of the app. A step promote makes the canary routable
+// and moves it to the next weight of the ladder that changes its pod count.
+// After the last weight, a step promote is a full promote. With an interval,
+// Argo Rollouts walks the rest of the ladder by itself, with a pause of the
+// interval after each weight, and then promotes the canary.
+func promoteRollouts(ctx context.Context, sm *serviceManager, a *appTypes.App, opts provision.PromoteCanaryOptions) error {
+	rollouts, err := canaryRollouts(ctx, sm.client, a)
+	if err != nil {
+		return err
+	}
+	ladder, err := sm.client.CanaryWeights()
+	if err != nil {
+		return err
+	}
+	promoted := false
+	for _, ro := range rollouts {
+		st := stateFromRollout(ro)
+		weights := st.nextWeights(ladder)
+		if opts.Full || len(weights) == 0 {
+			promoted = true
+			err = promoteCanary(ctx, sm, ro, st, st.capacity())
+		} else {
+			next := st
+			next.baseReplicas, next.replicas, next.weight, next.canaryRoutable = st.capacity(), st.capacity(), weights[0], true
+			if opts.Interval > 0 {
+				next.autoWeights, next.autoInterval = weights, opts.Interval
+				streamfmt.FprintlnSectionf(sm.writer, "Moving version %d of %s through the weights %v, %v apart, then promoting it", st.canary, ro.Name, weights, opts.Interval)
+			}
+			streamfmt.FprintlnSectionf(sm.writer, "Moving version %d of %s to weight %d%%: %d of %d units", st.canary, ro.Name, next.weight, canaryPods(next.replicas, next.weight), next.replicas)
+			err = patchRollout(ctx, sm.client, ro.Namespace, ro.Name, next.patch())
+			if err == nil {
+				err = waitRollout(ctx, sm.client, ro.Namespace, ro.Name, nil, sm.writer)
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if !promoted {
+		return nil
+	}
+	return sm.CleanupServices(ctx, a, 0)
+}
+
+// cancelRollouts removes the canary of an app.
+func cancelRollouts(ctx context.Context, sm *serviceManager, a *appTypes.App) error {
+	rollouts, err := canaryRollouts(ctx, sm.client, a)
+	if err != nil {
+		return err
+	}
+	for _, ro := range rollouts {
+		if err = cancelCanary(ctx, sm, a, ro, stateFromRollout(ro)); err != nil {
+			return err
+		}
+	}
+	return sm.CleanupServices(ctx, a, 0)
 }

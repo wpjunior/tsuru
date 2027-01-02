@@ -41,6 +41,7 @@ import (
 	vpaclientset "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/client/clientset/versioned"
 	fakevpa "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/client/clientset/versioned/fake"
 	vpaInformers "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/client/informers/externalversions"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/informers/internalinterfaces"
 	"k8s.io/client-go/kubernetes"
@@ -66,6 +67,7 @@ type S struct {
 	factory                       informers.SharedInformerFactory
 	vpaFactory                    vpaInformers.SharedInformerFactory
 	defaultSharedInformerDuration time.Duration
+	dynamic                       *dynamicfake.FakeDynamicClient
 }
 
 var (

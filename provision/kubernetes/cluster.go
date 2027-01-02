@@ -87,6 +87,7 @@ const (
 	debugContainerImage           = "debug-container-image"
 	enableImageVolumesKey         = "enable-image-volumes"
 	argoRolloutsKey               = "enable-argo-rollouts"
+	canaryWeightsKey              = "argo-rollouts-canary-weights"
 
 	dialTimeout  = 30 * time.Second
 	tcpKeepAlive = 30 * time.Second
@@ -123,6 +124,7 @@ var (
 		jobEventCreationKey:           "Enable k8s event data tracking cross-referencing with Jobs and send them to tsuru database",
 		topologySpreadConstraintsKey:  "Enable topology spread constraints for apps",
 		debugContainerImage:           "Image used to create debug containers (Ephemeral Containers)",
+		canaryWeightsKey:              "Weights, in percent, that step promote moves a canary through, separated by commas. Defaults to 1,5,10,25,50.",
 		argoRolloutsKey:               "Run the apps that deploy with --new-version on Argo Rollouts (v1.11.0 or newer). Without it, the commands that need two versions of an app fail. Defaults to false.",
 		enableImageVolumesKey:         "Allow volumes using the `image` plugin (OCI image mounted as a read-only volume). Requires ImageVolume support on the API server, kubelets and container runtime (Kubernetes >= 1.36, containerd >= 2.1 or CRI-O >= 1.31). This config may be prefixed with `<pool-name>:`. Defaults to false.",
 	}
@@ -547,6 +549,23 @@ func (c *ClusterClient) ArgoRolloutsEnabled() (bool, error) {
 		return false, nil
 	}
 	return strconv.ParseBool(enabled)
+}
+
+// CanaryWeights returns the weights that step promote moves a canary through.
+func (c *ClusterClient) CanaryWeights() ([]int, error) {
+	raw := c.configForContext("", canaryWeightsKey)
+	if raw == "" {
+		return []int{1, 5, 10, 25, 50}, nil
+	}
+	var weights []int
+	for _, part := range strings.Split(raw, ",") {
+		w, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil || w < 1 || w > 99 || (len(weights) > 0 && w <= weights[len(weights)-1]) {
+			return nil, errors.Errorf("invalid %s %q: it needs rising weights from 1 to 99", canaryWeightsKey, raw)
+		}
+		weights = append(weights, w)
+	}
+	return weights, nil
 }
 
 func (c *ClusterClient) EnableJobEventCreation() (bool, error) {
