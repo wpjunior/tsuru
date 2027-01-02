@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	vpaclientset "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/client/clientset/versioned"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
@@ -85,6 +86,7 @@ const (
 	topologySpreadConstraintsKey  = "topology-spread-constraints"
 	debugContainerImage           = "debug-container-image"
 	enableImageVolumesKey         = "enable-image-volumes"
+	argoRolloutsKey               = "enable-argo-rollouts"
 
 	dialTimeout  = 30 * time.Second
 	tcpKeepAlive = 30 * time.Second
@@ -121,6 +123,7 @@ var (
 		jobEventCreationKey:           "Enable k8s event data tracking cross-referencing with Jobs and send them to tsuru database",
 		topologySpreadConstraintsKey:  "Enable topology spread constraints for apps",
 		debugContainerImage:           "Image used to create debug containers (Ephemeral Containers)",
+		argoRolloutsKey:               "Run the apps that deploy with --new-version on Argo Rollouts (v1.11.0 or newer). Without it, the commands that need two versions of an app fail. Defaults to false.",
 		enableImageVolumesKey:         "Allow volumes using the `image` plugin (OCI image mounted as a read-only volume). Requires ImageVolume support on the API server, kubelets and container runtime (Kubernetes >= 1.36, containerd >= 2.1 or CRI-O >= 1.31). This config may be prefixed with `<pool-name>:`. Defaults to false.",
 	}
 )
@@ -147,6 +150,10 @@ var BackendConfigClientForConfig = func(conf *rest.Config) (backendConfigClientS
 
 var MetricsClientForConfig = func(conf *rest.Config) (metricsclientset.Interface, error) {
 	return metricsclientset.NewForConfig(conf)
+}
+
+var DynamicClientForConfig = func(conf *rest.Config) (dynamic.Interface, error) {
+	return dynamic.NewForConfig(conf)
 }
 
 var KEDAClientForConfig = func(conf *rest.Config) (kedav1alpha1clientset.Interface, error) {
@@ -532,6 +539,14 @@ func (c *ClusterClient) EnableVersionedServices() (bool, error) {
 		return false, nil
 	}
 	return strconv.ParseBool(versionedServices)
+}
+
+func (c *ClusterClient) ArgoRolloutsEnabled() (bool, error) {
+	enabled := c.configForContext("", argoRolloutsKey)
+	if enabled == "" {
+		return false, nil
+	}
+	return strconv.ParseBool(enabled)
 }
 
 func (c *ClusterClient) EnableJobEventCreation() (bool, error) {

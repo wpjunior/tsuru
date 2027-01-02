@@ -1078,6 +1078,15 @@ func (m *serviceManager) CleanupServices(ctx context.Context, a *appTypes.App, d
 	processInUse := map[string]struct{}{}
 	versionInUse := map[processVersionKey]struct{}{}
 	multiErrors := tsuruErrors.NewMultiError()
+	rollouts, err := rolloutsForApp(ctx, m.client, a)
+	if err != nil {
+		return err
+	}
+	for _, ro := range rollouts {
+		for _, v := range stateFromRollout(ro).versions() {
+			versionInUse[processVersionKey{process: ro.process(), version: v}] = struct{}{}
+		}
+	}
 	for _, depsData := range depGroups.versioned {
 		for _, depData := range depsData {
 			if depData.isBase && depData.version == baseVersion {
@@ -1479,8 +1488,19 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		Prefix: tsuruLabelPrefix,
 	})
 
-	opts.Labels.SetIsRoutable()
 	depName := deploymentNameForAppBase(opts.App, opts.ProcessName)
+	// On a Rollout, the Deployment only holds the pod template, and the
+	// routable flag is ephemeral metadata of the Rollout.
+	ro, err := getRollout(ctx, m.client, ns, depName)
+	if err != nil {
+		return err
+	}
+	replicas := opts.Replicas
+	if ro == nil {
+		opts.Labels.SetIsRoutable()
+	} else {
+		replicas = 0
+	}
 
 	oldDep, err := m.client.AppsV1().Deployments(ns).Get(ctx, depName, metav1.GetOptions{})
 	if err != nil {
@@ -1523,7 +1543,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		app:           opts.App,
 		process:       opts.ProcessName,
 		version:       opts.Version,
-		replicas:      opts.Replicas,
+		replicas:      replicas,
 		labels:        opts.Labels,
 		selector:      opts.Labels.ToBaseSelector(),
 		secret:        secret,
@@ -1555,7 +1575,21 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 		}
 	}
 
-	if changed {
+	if changed && ro != nil {
+		err = waitRollout(ctx, m.client, ns, depName, newDep, m.writer)
+		if err != nil {
+			if oldDep != nil {
+				// The template of the stable version makes Argo Rollouts go
+				// back to the stable pods.
+				fmt.Fprintf(m.writer, "\n%s\n", streamfmt.Error("UPDATING BACK AFTER FAILURE"))
+				oldDep.ResourceVersion = ""
+				if _, rollbackErr := m.client.AppsV1().Deployments(ns).Update(ctx, oldDep, metav1.UpdateOptions{}); rollbackErr != nil {
+					fmt.Fprintf(m.writer, "\n%s\n%s\n", streamfmt.Error("ERROR DURING ROLLBACK"), streamfmt.Action(fmt.Sprintf(" %s ", rollbackErr)))
+				}
+			}
+			return provision.ErrUnitStartup{Err: err}
+		}
+	} else if changed {
 		var newRevision string
 		newRevision, err = monitorDeployment(ctx, m.client, newDep, opts.App, opts.ProcessName, m.writer, events.ResourceVersion, opts.Version)
 		if err != nil {
@@ -1616,7 +1650,7 @@ func (m *serviceManager) DeployService(ctx context.Context, opts servicecommon.D
 	}
 	fmt.Fprint(m.writer, "\n")
 	streamfmt.FprintlnSectionf(m.writer, "Ensuring services [%s]", opts.ProcessName)
-	err = m.ensureServices(ctx, opts.App, opts.ProcessName, labels, opts.Version, backendCfgexists)
+	err = m.ensureServices(ctx, opts.App, opts.ProcessName, labels, opts.Version, backendCfgexists, ro)
 	if err != nil {
 		return err
 	}
@@ -1660,7 +1694,7 @@ func syncServiceAnnotations(app *appTypes.App, svcData *svcCreateData) {
 	}
 }
 
-func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, process string, labels *provision.LabelSet, currentVersion appTypes.AppVersion, backendCRD bool) error {
+func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, process string, labels *provision.LabelSet, currentVersion appTypes.AppVersion, backendCRD bool, ro *rollout) error {
 	ns, err := m.client.AppNamespace(ctx, a)
 	if err != nil {
 		return err
@@ -1698,11 +1732,19 @@ func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, pr
 		return err
 	}
 
+	routableVersions := map[int]bool{}
 	for versionNumber, depInfo := range depData.versioned {
-		if len(depInfo) == 0 {
-			continue
+		if len(depInfo) > 0 {
+			routableVersions[versionNumber] = depInfo[0].isRoutable
 		}
+	}
+	if ro != nil {
+		for _, versionNumber := range stateFromRollout(ro).versions() {
+			routableVersions[versionNumber] = true
+		}
+	}
 
+	for versionNumber, isRoutable := range routableVersions {
 		vInfo, ok := versionInfoMap[versionNumber]
 		if !ok {
 			err = errors.Errorf("unable to ensure service %q, no version data found", serviceNameForApp(a, process, versionNumber))
@@ -1744,7 +1786,7 @@ func (m *serviceManager) ensureServices(ctx context.Context, a *appTypes.App, pr
 			})
 		}
 
-		if depInfo[0].isRoutable {
+		if isRoutable {
 			baseSvcPorts = deepCopyPorts(svcPorts)
 		}
 	}

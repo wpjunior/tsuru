@@ -639,6 +639,15 @@ type deploymentInfo struct {
 	isBase     bool
 	isRoutable bool
 	replicas   int
+	onRollout  bool
+}
+
+// scaleTarget returns the object that the autoscalers of the process scale.
+func (d *deploymentInfo) scaleTarget() (apiVersion, kind string) {
+	if d.onRollout {
+		return rolloutAPIVersion, rolloutKind
+	}
+	return appsv1.SchemeGroupVersion.String(), "Deployment"
 }
 
 func deploymentsDataForProcess(ctx context.Context, client *ClusterClient, a *appTypes.App, process string) (groupedDeployments, error) {
@@ -717,6 +726,9 @@ func deploymentForVersion(ctx context.Context, client *ClusterClient, a *appType
 }
 
 func cleanupSingleDeployment(ctx context.Context, client *ClusterClient, dep *appsv1.Deployment) error {
+	if err := deleteRollout(ctx, client, dep.Namespace, dep.Name); err != nil {
+		return err
+	}
 	err := client.AppsV1().Deployments(dep.Namespace).Delete(ctx, dep.Name, metav1.DeleteOptions{
 		PropagationPolicy: propagationPtr(metav1.DeletePropagationForeground),
 	})
@@ -739,6 +751,9 @@ func cleanupDeployment(ctx context.Context, client *ClusterClient, a *appTypes.A
 		return err
 	}
 
+	if err = deleteRollout(ctx, client, dep.Namespace, dep.Name); err != nil {
+		return err
+	}
 	err = client.AppsV1().Deployments(dep.Namespace).Delete(ctx, dep.Name, metav1.DeleteOptions{
 		PropagationPolicy: propagationPtr(metav1.DeletePropagationForeground),
 	})

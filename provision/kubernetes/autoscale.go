@@ -19,7 +19,6 @@ import (
 	"github.com/tsuru/tsuru/provision"
 	appTypes "github.com/tsuru/tsuru/types/app"
 	provTypes "github.com/tsuru/tsuru/types/provision"
-	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
@@ -416,6 +415,7 @@ func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, s
 		_ = target.AverageValue.String()
 	}
 
+	targetAPIVersion, targetKind := depInfo.scaleTarget()
 	hpa := &autoscalingv2.HorizontalPodAutoscaler{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:   hpaName,
@@ -425,8 +425,8 @@ func setAutoScale(ctx context.Context, client *ClusterClient, a *appTypes.App, s
 			MinReplicas: &minUnits,
 			MaxReplicas: int32(spec.MaxUnits),
 			ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{
-				APIVersion: appsv1.SchemeGroupVersion.String(),
-				Kind:       "Deployment",
+				APIVersion: targetAPIVersion,
+				Kind:       targetKind,
 				Name:       depInfo.dep.Name,
 			},
 			// FIXME(cezarsa): We should probably support letting the users
@@ -572,6 +572,7 @@ func newKEDAScaledObject(spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo 
 	}
 
 	targetRefName := depInfo.dep.Name
+	targetAPIVersion, targetKind := depInfo.scaleTarget()
 	return &kedav1alpha1.ScaledObject{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        hpaName,
@@ -582,8 +583,8 @@ func newKEDAScaledObject(spec provTypes.AutoScaleSpec, a *appTypes.App, depInfo 
 		Spec: kedav1alpha1.ScaledObjectSpec{
 			ScaleTargetRef: &kedav1alpha1.ScaleTarget{
 				Name:       targetRefName,
-				Kind:       "Deployment",
-				APIVersion: appsv1.SchemeGroupVersion.String(),
+				Kind:       targetKind,
+				APIVersion: targetAPIVersion,
 			},
 			MinReplicaCount: k8sutilsptr.To(int32(spec.MinUnits)),
 			MaxReplicaCount: k8sutilsptr.To(int32(spec.MaxUnits)),
@@ -730,6 +731,14 @@ func minimumAutoScaleVersion(ctx context.Context, client *ClusterClient, a *appT
 	if depInfo == nil {
 		return nil, errNoDeploy
 	}
+	ro, err := getRollout(ctx, client, depInfo.dep.Namespace, depInfo.dep.Name)
+	if err != nil {
+		return nil, err
+	}
+	if ro != nil {
+		depInfo.onRollout = true
+		depInfo.replicas = stateFromRollout(ro).replicas
+	}
 	return depInfo, nil
 }
 
@@ -804,6 +813,7 @@ func ensureVPA(ctx context.Context, client *ClusterClient, a *appTypes.App, proc
 	labels = labels.WithoutIsolated().WithoutRoutable()
 
 	vpaUpdateOff := vpav1.UpdateModeOff
+	targetAPIVersion, targetKind := depInfo.scaleTarget()
 	vpa := &vpav1.VerticalPodAutoscaler{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:   vpaNameForApp(a, process),
@@ -811,8 +821,8 @@ func ensureVPA(ctx context.Context, client *ClusterClient, a *appTypes.App, proc
 		},
 		Spec: vpav1.VerticalPodAutoscalerSpec{
 			TargetRef: &autoscalingv1.CrossVersionObjectReference{
-				APIVersion: appsv1.SchemeGroupVersion.String(),
-				Kind:       "Deployment",
+				APIVersion: targetAPIVersion,
+				Kind:       targetKind,
 				Name:       depInfo.dep.Name,
 			},
 			UpdatePolicy: &vpav1.PodUpdatePolicy{
