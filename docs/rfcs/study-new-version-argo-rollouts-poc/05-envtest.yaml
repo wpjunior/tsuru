@@ -1,0 +1,27 @@
+# env against envFrom: which value wins for a duplicate name, and is $(VAR) expanded?
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: envtest
+  namespace: poc
+data:
+  TSURU_APPVERSION: from-configmap
+  DOLLAR: a$(HOSTNAME)b
+  DOLLAR2: a$$(HOSTNAME)b
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: envtest
+  namespace: poc
+spec:
+  restartPolicy: Never
+  containers:
+    - name: c
+      image: busybox:1.37
+      command: ["sh", "-c", "echo TSURU_APPVERSION=$TSURU_APPVERSION; echo DOLLAR=$DOLLAR; echo DOLLAR2=$DOLLAR2; echo INLINE=$INLINE"]
+      envFrom:
+        - configMapRef: {name: envtest}
+      env:
+        - {name: TSURU_APPVERSION, value: "inline"}
+        - {name: INLINE, value: "a$$(HOSTNAME)b"}

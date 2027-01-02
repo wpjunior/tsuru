@@ -1,0 +1,89 @@
+# What tsuru creates today for app "app", process "web", version 1 (single version).
+# Labels follow provision/labels.go; the base Service and the PDB select is-routable=true.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: poc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app-web
+  namespace: poc
+  labels: &sel
+    tsuru.io/app-name: app
+    tsuru.io/app-process: web
+    tsuru.io/is-build: "false"
+spec:
+  replicas: 4
+  selector:
+    matchLabels: *sel
+  template:
+    metadata:
+      labels:
+        tsuru.io/app-name: app
+        tsuru.io/app-process: web
+        tsuru.io/is-build: "false"
+        tsuru.io/app-version: "1"
+        version: v1
+        tsuru.io/is-routable: "true"
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: app-web
+          image: registry.k8s.io/e2e-test-images/agnhost:2.53
+          args: ["netexec", "--http-port=8888"]
+          env:
+            - name: TSURU_APPVERSION
+              value: "1"
+          ports:
+            - containerPort: 8888
+          readinessProbe:
+            httpGet: {path: /hostname, port: 8888}
+            periodSeconds: 2
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-web
+  namespace: poc
+spec:
+  selector:
+    tsuru.io/app-name: app
+    tsuru.io/app-process: web
+    tsuru.io/is-build: "false"
+    tsuru.io/is-routable: "true"
+  ports:
+    - port: 8888
+      targetPort: 8888
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: app-web
+  namespace: poc
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      tsuru.io/app-name: app
+      tsuru.io/app-process: web
+      tsuru.io/is-build: "false"
+      tsuru.io/is-routable: "true"
+---
+# Client: counts which pods answer through the base Service, and probes for failed requests.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: poc
+spec:
+  containers:
+    - name: client
+      image: busybox:1.37
+      command: ["sleep", "infinity"]

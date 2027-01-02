@@ -1,0 +1,41 @@
+## 7a. new canary v3, not routable, paused at 25%
+rollout.argoproj.io/app-web patched
+deployment.apps/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   3     3        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    1     1        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-c878775f7-zxrxj    c878775f7    3     false      faa854ed-4a2c-4b4c-8008-86c985d1ba63   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+app-web-67d7f659bd-rj6w4   67d7f659bd   2     true       ee9d6d0f-7093-45fa-b08c-836172f43ab2   0          true    Running
+
+## 7b. app stop: Rollout replicas=0
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=0 ready= weight=
+app-web-67d7f659bd   0     <none>   Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    0     <none>   Rollout
+NAME   HASH   VER   ROUTABLE   UID   RESTARTS   READY   PHASE
+
+## 7c. app start: Rollout replicas=4
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   3     3        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    1     1        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-c878775f7-ltfth    c878775f7    3     false      ffbdf49b-28e5-4c95-8cdb-886c31a12e25   0          true    Running
+app-web-67d7f659bd-5cnls   67d7f659bd   2     true       137399e7-4b8c-40f3-81a4-e4019e560ee6   0          true    Running
+app-web-67d7f659bd-rrdcc   67d7f659bd   2     true       1a1de139-17fa-43df-ae19-e84eef846e52   0          true    Running
+app-web-67d7f659bd-jwwb6   67d7f659bd   2     true       c0d09099-6dba-4284-9d97-449aedb1d0e7   0          true    Running

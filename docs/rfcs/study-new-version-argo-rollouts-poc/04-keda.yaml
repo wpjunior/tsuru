@@ -1,0 +1,44 @@
+# KEDA on the Rollout. The kubernetes-workload trigger makes the replica count follow
+# the number of "load" pods, so the test needs no metrics-server and no real traffic.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load
+  namespace: poc
+spec:
+  replicas: 0
+  selector:
+    matchLabels: {poc-load: "on"}
+  template:
+    metadata:
+      labels: {poc-load: "on"}
+    spec:
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10
+          resources:
+            requests: {cpu: 1m, memory: 4Mi}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: app-web
+  namespace: poc
+spec:
+  scaleTargetRef:
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    name: app-web
+  minReplicaCount: 4
+  maxReplicaCount: 12
+  pollingInterval: 5
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 0
+  triggers:
+    - type: kubernetes-workload
+      metadata:
+        podSelector: poc-load=on
+        value: "1"

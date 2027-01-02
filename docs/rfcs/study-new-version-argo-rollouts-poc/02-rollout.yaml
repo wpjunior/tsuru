@@ -1,0 +1,31 @@
+# Option B: one Rollout per process, template read from the existing Deployment.
+# The routable flag is ephemeral metadata, always set in both fields (decision in the study).
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: app-web
+  namespace: poc
+spec:
+  replicas: 4
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      tsuru.io/app-name: app
+      tsuru.io/app-process: web
+      tsuru.io/is-build: "false"
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: app-web
+    scaleDown: progressively
+  strategy:
+    canary:
+      stableMetadata:
+        labels:
+          tsuru.io/is-routable: "true"
+      canaryMetadata:
+        labels:
+          tsuru.io/is-routable: "false"
+      steps:
+        - setWeight: 25
+        - pause: {}

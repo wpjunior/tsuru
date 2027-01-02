@@ -1,0 +1,5 @@
+## 5e. env precedence and $(VAR) expansion: env vs envFrom
+TSURU_APPVERSION=inline
+DOLLAR=a$(HOSTNAME)b
+DOLLAR2=a$$(HOSTNAME)b
+INLINE=a$(HOSTNAME)b

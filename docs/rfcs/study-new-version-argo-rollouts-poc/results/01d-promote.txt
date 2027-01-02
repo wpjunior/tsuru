@@ -1,0 +1,25 @@
+## 1d. app version remove <stable> (v1) while stable is unroutable and the canary (v2, 1 unit) is routable
+before:
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-8cdcd77fb-b8765    8cdcd77fb    1     false      9012f7cf-72cc-4f77-b6b2-3024e35b1118   0          true    Running
+app-web-8cdcd77fb-rwrj4    8cdcd77fb    1     false      a5dd7861-abf9-4660-8d54-71bca443df7c   0          true    Running
+app-web-8cdcd77fb-z4w4x    8cdcd77fb    1     false      da4ae23d-4dd0-4421-8384-05ea8c78f180   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+step 1: steps=[setWeight 100, pause {}], replicas=1 (the canary keeps its 1 unit)
+rollout.argoproj.io/app-web patched
+old stable RS pods=0 after 0s
+step 2: stableMetadata is-routable=true (no stable pods exist now)
+rollout.argoproj.io/app-web patched
+step 3: promote full
+rollout.argoproj.io/app-web patched
+phase=Healthy msg= step=2 paused= pauseConds= abort= stableRS=67d7f659bd currentPodHash=67d7f659bd replicas=1 ready=1 weight=
+app-web-67d7f659bd   1     1        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+requests=81 failed=0
+command terminated with exit code 143
+traffic:
+  67d7f659bd/v2: 100

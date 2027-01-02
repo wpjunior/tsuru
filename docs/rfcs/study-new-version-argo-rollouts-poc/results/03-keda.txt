@@ -1,0 +1,30 @@
+## 3a. progressDeadlineSeconds=30 (stands in for hours), KEDA ScaledObject on the Rollout, canary paused at 25%
+rollout.argoproj.io/app-web patched
+deployment.apps/load created
+Warning: PollingInterval is configured but is not relevant for scaling. It only affects scaling when minReplicaCount = 0, idleReplicaCount is set, or useCachedMetrics is enabled, but it still controls how often KEDA refreshes the ScaledObject status conditions and events
+scaledobject.keda.sh/app-web created
+hpa=keda-hpa-app-web min=4 max=12 current=4 desired=4 conds=AbleToScale=True/ReadyForNewScale ScalingActive=True/ValidMetricFound ScalingLimited=True/TooFewReplicas 
+rollout status.selector=tsuru.io/app-name=app,tsuru.io/app-process=web,tsuru.io/is-build=false status.HPAReplicas=4
+## 3b. paused for 150s, 5x the progress deadline
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=664bb65648 currentPodHash=cf769b69c replicas=4 ready=4 weight=
+app-web-5ccb95fbdc   0     <none>   Rollout
+app-web-6466d9fb8c   0     <none>   Deployment
+app-web-664bb65648   3     3        Rollout
+app-web-67d7f659bd   0     <none>   Rollout
+app-web-6c547b4cb8   0     <none>   Deployment
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-847974f848   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-c878775f7    0     <none>   Rollout
+app-web-cf769b69c    1     1        Rollout
+  Healthy=False RolloutHealthy: Rollout is not healthy
+  Completed=False RolloutCompleted: RolloutCompleted
+  Available=True AvailableReason: Rollout has minimum availability
+  Progressing=Unknown RolloutPaused: Rollout is paused
+  Paused=True RolloutPaused: Rollout is paused
+## 3c. scale through KEDA while paused
+load=8 -> rollout spec.replicas=8 after 14s | app-web-664bb65648=6 app-web-cf769b69c=2 | phase=Paused step=1
+load=12 -> rollout spec.replicas=12 after 10s | app-web-664bb65648=9 app-web-cf769b69c=3 | phase=Paused step=1
+load=0 -> rollout spec.replicas=4 after 9s | app-web-664bb65648=3 app-web-cf769b69c=1 | phase=Paused step=1
+hpa=keda-hpa-app-web min=4 max=12 current=4 desired=4 conds=AbleToScale=True/ReadyForNewScale ScalingActive=True/ValidMetricFound ScalingLimited=True/TooFewReplicas ScaledToZero=False/NotScaledToZero 

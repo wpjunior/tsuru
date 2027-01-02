@@ -1,0 +1,30 @@
+# Canary size at 151 replicas in basic canary. Pods never schedule (impossible nodeSelector),
+# so the test costs nothing: only the ReplicaSet replica counts that the controller sets matter.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: poc-size
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: size-test
+  namespace: poc-size
+spec:
+  replicas: 151
+  selector:
+    matchLabels: {app: size-test}
+  template:
+    metadata:
+      labels: {app: size-test}
+      annotations: {revision: "1"}
+    spec:
+      nodeSelector: {poc/never: "true"}
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10
+  strategy:
+    canary:
+      steps:
+        - setWeight: 1
+        - pause: {}

@@ -1,0 +1,7 @@
+## 2e. canary size at spec.replicas=151 (default maxSurge 25%)
+first revision: size-test-6dbbd45b4b=151 
+setWeight 1: size-test-675c4f6f7c=2 size-test-6dbbd45b4b=150  status.canary.weight=
+setWeight 2: size-test-675c4f6f7c=3 size-test-6dbbd45b4b=148  status.canary.weight=
+setWeight 3: size-test-675c4f6f7c=5 size-test-6dbbd45b4b=147  status.canary.weight=
+setWeight 50: size-test-675c4f6f7c=75 size-test-6dbbd45b4b=114  status.canary.weight=
+## 2e (settled, 40s later): size-test-675c4f6f7c=75 size-test-6dbbd45b4b=114 

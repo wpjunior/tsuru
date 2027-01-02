@@ -1,0 +1,44 @@
+## 6a. canary v3 at 25% (1 unit), then abort (app version remove <canary>)
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   3     3        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    1     1        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-c878775f7-jf6mk    c878775f7    3     true       6ddf53f0-1980-4b41-898d-2b7465734136   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+app-web-67d7f659bd-rj6w4   67d7f659bd   2     true       ee9d6d0f-7093-45fa-b08c-836172f43ab2   0          true    Running
+rollout.argoproj.io/app-web patched
+phase=Degraded msg=RolloutAborted: Rollout aborted update to revision 3 step=0 paused= pauseConds= abort=true stableRS=67d7f659bd currentPodHash=c878775f7 replicas=4 ready=4 weight=
+app-web-67d7f659bd   4     4        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    0     <none>   Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+app-web-67d7f659bd-ptdcv   67d7f659bd   2     true       c21fce11-e0f1-4c9b-9651-b5a0151be27e   0          true    Running
+app-web-67d7f659bd-rj6w4   67d7f659bd   2     true       ee9d6d0f-7093-45fa-b08c-836172f43ab2   0          true    Running
+
+## 6b. Deployment template back to v2 (the stable template)
+deployment.apps/app-web patched
+phase=Healthy msg= step=2 paused= pauseConds= abort= stableRS=67d7f659bd currentPodHash=67d7f659bd replicas=4 ready=4 weight=
+app-web-67d7f659bd   4     4        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-8469d7d847   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    0     <none>   Rollout
+app-web-c878775f7    0     <none>   Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+app-web-67d7f659bd-lhvs4   67d7f659bd   2     true       9cab307b-8270-422b-a540-04c6d3e90d35   0          true    Running
+app-web-67d7f659bd-ptdcv   67d7f659bd   2     true       c21fce11-e0f1-4c9b-9651-b5a0151be27e   0          true    Running
+app-web-67d7f659bd-rj6w4   67d7f659bd   2     true       ee9d6d0f-7093-45fa-b08c-836172f43ab2   0          true    Running
+requests=206 failed=0
+command terminated with exit code 143

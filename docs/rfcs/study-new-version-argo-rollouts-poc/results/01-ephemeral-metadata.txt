@@ -1,0 +1,231 @@
+## 1a. New template v2 in the Deployment (phase 3 of the conversion): canary starts, not routable
+deployment.apps/app-web patched
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+wait_for:5: command not found: sleep
+timeout: .status.phase=, want Paused
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=8cdcd77fb currentPodHash=67d7f659bd replicas=4 ready=4 weight=
+app-web-67d7f659bd   1     1        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    3     3        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-8cdcd77fb-b8765    8cdcd77fb    1     true       9012f7cf-72cc-4f77-b6b2-3024e35b1118   0          true    Running
+app-web-8cdcd77fb-rwrj4    8cdcd77fb    1     true       a5dd7861-abf9-4660-8d54-71bca443df7c   0          true    Running
+app-web-8cdcd77fb-z4w4x    8cdcd77fb    1     true       da4ae23d-4dd0-4421-8384-05ea8c78f180   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     false      309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+traffic:
+  8cdcd77fb/v1: 200
+
+## 1b. canaryMetadata is-routable=true (router version add <canary>)
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=8cdcd77fb currentPodHash=67d7f659bd replicas=4 ready=4 weight=
+app-web-67d7f659bd   1     1        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    3     3        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-8cdcd77fb-b8765    8cdcd77fb    1     true       9012f7cf-72cc-4f77-b6b2-3024e35b1118   0          true    Running
+app-web-8cdcd77fb-rwrj4    8cdcd77fb    1     true       a5dd7861-abf9-4660-8d54-71bca443df7c   0          true    Running
+app-web-8cdcd77fb-z4w4x    8cdcd77fb    1     true       da4ae23d-4dd0-4421-8384-05ea8c78f180   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+traffic:
+  67d7f659bd/v2: 43
+  8cdcd77fb/v1: 157
+
+## 1c. stableMetadata is-routable=false (router version remove <stable>)
+rollout.argoproj.io/app-web patched
+phase=Paused msg=CanaryPauseStep step=1 paused= pauseConds=CanaryPauseStep abort= stableRS=8cdcd77fb currentPodHash=67d7f659bd replicas=4 ready=4 weight=
+app-web-67d7f659bd   1     1        Rollout
+app-web-6f78d9b5bb   0     <none>   Deployment
+app-web-85bd978f84   0     <none>   Deployment
+app-web-8cdcd77fb    3     3        Rollout
+NAME                       HASH         VER   ROUTABLE   UID                                    RESTARTS   READY   PHASE
+app-web-8cdcd77fb-b8765    8cdcd77fb    1     false      9012f7cf-72cc-4f77-b6b2-3024e35b1118   0          true    Running
+app-web-8cdcd77fb-rwrj4    8cdcd77fb    1     false      a5dd7861-abf9-4660-8d54-71bca443df7c   0          true    Running
+app-web-8cdcd77fb-z4w4x    8cdcd77fb    1     false      da4ae23d-4dd0-4421-8384-05ea8c78f180   0          true    Running
+app-web-67d7f659bd-zsnh4   67d7f659bd   2     true       309a64c4-f62f-4588-b0f9-3ece9858de30   0          true    Running
+traffic:
+  67d7f659bd/v2: 200
+rs templates (is-routable in pod template of each RS):
+app-web-67d7f659bd replicas=1 template-is-routable=true injected={"labels":{"tsuru.io/is-routable":"true"}}
+app-web-6f78d9b5bb replicas=0 template-is-routable= injected=
+app-web-85bd978f84 replicas=0 template-is-routable=true injected=
+app-web-8cdcd77fb replicas=3 template-is-routable=false injected={"labels":{"tsuru.io/is-routable":"false"}}
