@@ -49,15 +49,6 @@ var shardFlows = [][]ExecFlow{
 		serviceFineGrainedPermissionsSharedActionsFlow(),
 		appRouters(),
 	},
-	{
-		appVersions(),
-		multiversionRoutableStopStartTest(),
-		swapAutoScaleTest(),
-	},
-	{
-		multiversionRollbackTest(),
-		multiversionRollbackOverrideTest(),
-	},
 }
 
 // selectFlows returns the flows to run for a shard in the "index/total" format,

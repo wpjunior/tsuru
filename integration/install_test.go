@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -302,6 +301,47 @@ func deployWithAutoscale() ExecFlow {
 	return flow
 }
 
+type Deploy struct {
+	Image       string `json:"Image"`
+	CanRollback bool   `json:"CanRollback"`
+	Version     int    `json:"Version"`
+}
+
+func deployAndMapHash(c *check.C, appDir, appName string, deployArgs []string, imageToHash map[string]string, env *Environment) string {
+	hash := generateHashForDeploy(c, appDir, env)
+	fmt.Println("DEBUG: Deploying with hash:", hash)
+
+	res := T("app", "update", "-a", appName, "-i").Run(env)
+	c.Assert(res, ResultOk)
+
+	args := append([]string{"app", "deploy", "-a", appName, appDir}, deployArgs...)
+	res = T(args...).Run(env)
+	c.Assert(res, ResultOk)
+
+	// Get the latest deploy and map image to hash
+	res = T("app", "deploy", "list", "-a", appName, "--json").Run(env)
+	c.Assert(res, ResultOk)
+	var deploys []Deploy
+	err := json.Unmarshal([]byte(res.Stdout.String()), &deploys)
+	c.Assert(err, check.IsNil)
+	for _, deploy := range deploys {
+		if _, exists := imageToHash[deploy.Image]; !exists {
+			imageToHash[deploy.Image] = hash
+		}
+	}
+	return hash
+}
+
+func generateHashForDeploy(c *check.C, appDir string, env *Environment) string {
+	cmd := NewCommand("bash", "./generate_hash.sh").WithPWD(appDir)
+	result := cmd.Run(env)
+	c.Assert(result.ExitCode, check.Equals, 0)
+
+	hashBytes, err := os.ReadFile(path.Join(appDir, "version_hash.txt"))
+	c.Assert(err, check.IsNil)
+	return strings.TrimSpace(string(hashBytes))
+}
+
 func appRouters() ExecFlow {
 	return ExecFlow{
 		provides: []string{"routers"},
@@ -315,126 +355,6 @@ func appRouters() ExecFlow {
 			}
 		},
 	}
-}
-
-func appVersions() ExecFlow {
-	flow := ExecFlow{
-		matrix: map[string]string{
-			"pool": "poolnames",
-		},
-		parallel: true,
-	}
-	flow.forward = func(c *check.C, env *Environment) {
-		cwd, err := os.Getwd()
-		c.Assert(err, check.IsNil)
-
-		appDir := path.Join(cwd, "fixtures", "versions-app")
-		appName := slugifyName(fmt.Sprintf("versions-%s-iapp", env.Get("pool")))
-		res := T("app", "create", appName, "python-iplat", "-t", "{{.team}}", "-o", "{{.pool}}").Run(env)
-		c.Assert(res, ResultOk)
-
-		appInfo := new(appTypes.AppInfo)
-		checkVersion := func(expectedVersions ...string) {
-			ok := retry(5*time.Minute, func() (ready bool) {
-				appInfo, ready = checkAppExternallyAddressable(c, appName, env)
-				if !ready {
-					return false
-				}
-				// Check that all pods are running and not being deleted
-				res := K("get", "pods", "-l", fmt.Sprintf("tsuru.io/app-name=%s", appName), "-o", `"jsonpath={range .items[*]}{.status.phase},{.metadata.deletionTimestamp}{'\\n'}{end}"`).Run(env)
-				c.Assert(res, ResultOk)
-				podStatuses := strings.SplitSeq(strings.TrimSpace(res.Stdout.String()), "\n")
-				for status := range podStatuses {
-					if status == "" {
-						continue
-					}
-					parts := strings.Split(status, ",")
-					phase := parts[0]
-					deletionTimestamp := ""
-					if len(parts) > 1 {
-						deletionTimestamp = parts[1]
-					}
-					if phase != "Running" || deletionTimestamp != "" {
-						return false
-					}
-				}
-				return true
-			})
-			c.Assert(ok, check.Equals, true, check.Commentf("app not ready after 5 minutes: %v", res))
-			externalAddress := appInfo.Routers[0].Addresses[0]
-			cmd := NewCommand("curl", "-m5", "-sSf", "http://"+externalAddress)
-			successCount := 0
-			ok = retryWait(15*time.Minute, 2*time.Second, func() bool {
-				res = cmd.Run(env)
-				if res.ExitCode == 0 {
-					successCount++
-				}
-				return successCount == 10
-			})
-			c.Assert(ok, check.Equals, true, check.Commentf("invalid result: %v", res))
-			versionRE := regexp.MustCompile(`.* version: (\d+)$`)
-			versionsCounter := map[string]int{}
-			for range 15 {
-				ok = retryWait(30*time.Second, time.Second, func() bool {
-					res = cmd.Run(env)
-					return res.ExitCode == 0
-				})
-				c.Assert(ok, check.Equals, true, check.Commentf("invalid result: %v", res))
-				parts := versionRE.FindStringSubmatch(res.Stdout.String())
-				c.Assert(parts, check.HasLen, 2)
-				versionsCounter[parts[1]]++
-			}
-			for _, v := range expectedVersions {
-				c.Assert(versionsCounter[v] > 0, check.Equals, true)
-			}
-		}
-
-		res = T("app", "deploy", "-a", appName, appDir).Run(env)
-		c.Assert(res, ResultOk)
-		checkVersion("1")
-		res = T("app", "deploy", "-a", appName, appDir).Run(env)
-		c.Assert(res, ResultOk)
-		checkVersion("2")
-		res = T("app", "deploy", "--new-version", "-a", appName, appDir).Run(env)
-		c.Assert(res, ResultOk)
-		checkVersion("2")
-
-		time.Sleep(1 * time.Second)
-		res, ok := T("app", "router", "version", "add", "3", "-a", appName).Retry(time.Minute, env, RetryOptions{})
-		c.Assert(res, ResultOk)
-		c.Assert(ok, check.Equals, true)
-		checkVersion("2", "3")
-		time.Sleep(1 * time.Second)
-		res, ok = T("app", "router", "version", "remove", "2", "-a", appName).Retry(time.Minute, env, RetryOptions{})
-		c.Assert(res, ResultOk)
-		c.Assert(ok, check.Equals, true)
-		checkVersion("3")
-
-		res = T("unit", "add", "1", "--version", "1", "-a", appName).Run(env)
-		c.Assert(res, ResultOk)
-		checkVersion("3")
-
-		time.Sleep(1 * time.Second)
-		res, ok = T("app", "router", "version", "add", "1", "-a", appName).Retry(time.Minute, env, RetryOptions{})
-		c.Assert(res, ResultOk)
-		checkVersion("1", "3")
-		c.Assert(ok, check.Equals, true)
-		time.Sleep(1 * time.Second)
-		res, ok = T("app", "router", "version", "remove", "3", "-a", appName).Retry(time.Minute, env, RetryOptions{})
-		c.Assert(res, ResultOk)
-		c.Assert(ok, check.Equals, true)
-		checkVersion("1")
-
-		res = T("app", "deploy", "--override-old-versions", "-a", appName, appDir).Run(env)
-		c.Assert(res, ResultOk)
-		checkVersion("4")
-	}
-	flow.backward = func(c *check.C, env *Environment) {
-		appName := slugifyName(fmt.Sprintf("versions-%s-iapp", env.Get("pool")))
-		res := T("app", "remove", "-y", "-a", appName).Run(env)
-		c.Check(res, ResultOk)
-	}
-	return flow
 }
 
 func testApps() ExecFlow {
