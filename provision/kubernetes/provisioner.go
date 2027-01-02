@@ -10,9 +10,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,6 +66,10 @@ const (
 	defaultAttachTimeoutAfterContainerFinished = time.Minute
 	defaultPreStopSleepSeconds                 = 10
 )
+
+// errMultiVersion is returned by the commands that need more than one version
+// of an app running at the same time.
+var errMultiVersion = errors.New("multiple versions of an app at the same time need Argo Rollouts in the cluster")
 
 var (
 	defaultEphemeralStorageLimit = resource.MustParse("100Mi")
@@ -337,86 +343,7 @@ func (p *kubernetesProvisioner) DestroyVersion(ctx context.Context, a *appTypes.
 	if err != nil {
 		return err
 	}
-	tclient, err := TsuruClientForConfig(client.restConfig)
-	if err != nil {
-		return err
-	}
-	app, err := tclient.TsuruV1().Apps(client.Namespace()).Get(ctx, a.Name, metav1.GetOptions{})
-	if err != nil {
-		return err
-	}
-	return p.removeResourcesFromVersion(ctx, client, app, a, version)
-}
-
-func (p *kubernetesProvisioner) removeResourcesFromVersion(ctx context.Context, client *ClusterClient, tsuruApp *tsuruv1.App, app *appTypes.App, version appTypes.AppVersion) error {
-	allProcesses, err := version.Processes()
-	if err != nil {
-		return err
-	}
-	processes := []string{}
-	for processName := range allProcesses {
-		processes = append(processes, processName)
-	}
-
-	depList := []*appsv1.Deployment{}
-	svcList := []apiv1.Service{}
-	for _, process := range processes {
-		var dep *appsv1.Deployment
-		dep, err = deploymentForVersion(ctx, client, app, process, version.Version())
-		if err != nil {
-			return err
-		}
-		depList = append(depList, dep)
-
-		var svcs []apiv1.Service
-		svcs, err = allServicesForAppProcess(ctx, client, app, process)
-		if err != nil && !k8sErrors.IsNotFound(err) {
-			return err
-		}
-
-		for _, svc := range svcs {
-			labels := labelSetFromMeta(&svc.ObjectMeta)
-			svcVersion := labels.AppVersion()
-			if svcVersion == version.Version() {
-				svcList = append(svcList, svc)
-			}
-		}
-	}
-
-	multiErrors := tsuruErrors.NewMultiError()
-	for _, dd := range depList {
-		err = cleanupSingleDeployment(ctx, client, dd)
-		if err != nil {
-			multiErrors.Add(err)
-		}
-
-		secretName := appSecretPrefix + dd.Name
-		err = cleanupAppSecret(ctx, client, app, secretName)
-		if err != nil {
-			multiErrors.Add(err)
-		}
-	}
-
-	for _, ss := range svcList {
-		err = client.CoreV1().Services(tsuruApp.Spec.NamespaceName).Delete(ctx, ss.Name, metav1.DeleteOptions{
-			PropagationPolicy: propagationPtr(metav1.DeletePropagationForeground),
-		})
-		if err != nil && !k8sErrors.IsNotFound(err) {
-			multiErrors.Add(errors.WithStack(err))
-		}
-	}
-
-	for _, process := range processes {
-		if err := p.deleteHPAByVersionAndProcess(ctx, app, process, version.Version()); err != nil {
-			multiErrors.Add(err)
-		}
-
-		if err := deleteVPAsByVersion(ctx, client, app, version.Version()); err != nil {
-			multiErrors.Add(err)
-		}
-	}
-
-	return multiErrors.ToError()
+	return removeRolloutVersion(ctx, &serviceManager{client: client, writer: io.Discard}, a, version)
 }
 
 func (p *kubernetesProvisioner) removeResources(ctx context.Context, client *ClusterClient, tsuruApp *tsuruv1.App, app *appTypes.App) error {
@@ -495,14 +422,10 @@ func (p *kubernetesProvisioner) removeResources(ctx context.Context, client *Clu
 	return multiErrors.ToError()
 }
 
-func versionsForAppProcess(ctx context.Context, client *ClusterClient, a *appTypes.App, process string, ignoreBaseDepIfStopped bool) ([]appTypes.AppVersion, error) {
+func versionsForAppProcess(ctx context.Context, client *ClusterClient, a *appTypes.App, process string) ([]appTypes.AppVersion, error) {
 	grouped, err := deploymentsDataForApp(ctx, client, a)
 	if err != nil {
 		return nil, err
-	}
-
-	if ignoreBaseDepIfStopped {
-		ignoreBaseDep(grouped.versioned)
 	}
 
 	versionSet := map[int]struct{}{}
@@ -535,33 +458,62 @@ func (p *kubernetesProvisioner) changeState(ctx context.Context, a *appTypes.App
 		return err
 	}
 
-	var versions []appTypes.AppVersion
-	if version == nil {
-		versions, err = versionsForAppProcess(ctx, client, a, process, false)
+	sm := &serviceManager{client: client, writer: w}
+	if sm.writer == nil {
+		sm.writer = io.Discard
+	}
+	rollouts, err := rolloutsForApp(ctx, client, a)
+	if err != nil {
+		return err
+	}
+	onRollout := map[string]bool{}
+	var multiErr tsuruErrors.MultiError
+	for _, ro := range rollouts {
+		onRollout[ro.process()] = true
+		if process != "" && process != ro.process() {
+			continue
+		}
+		var versionNumber int
+		if version != nil {
+			versionNumber = version.Version()
+		}
+		if err = changeRolloutState(ctx, sm, a, ro, versionNumber, state); err != nil {
+			multiErr.Add(errors.Wrapf(err, "unable to update %s", ro.Name))
+		}
+	}
+	if len(rollouts) > 0 {
+		// A process that a deploy added after the move to Argo Rollouts
+		// still runs on a Deployment.
+		deps, err := allDeploymentsForApp(ctx, client, a)
 		if err != nil {
 			return err
 		}
-		if state.Restart {
-			versionsMap := make(map[int]appTypes.AppVersion)
-			for _, v := range versions {
-				versionsMap[v.VersionInfo().Version] = v
+		for _, dep := range deps {
+			depProcess := labelSetFromMeta(&dep.ObjectMeta).AppProcess()
+			if onRollout[depProcess] || (process != "" && process != depProcess) {
+				continue
 			}
-
-			units, err := p.Units(ctx, a)
+			v, err := servicemanager.AppVersion.VersionByImageOrVersion(ctx, a, strconv.Itoa(labelSetFromMeta(&dep.Spec.Template.ObjectMeta).AppVersion()))
+			if err == nil {
+				err = servicecommon.ChangeAppState(ctx, sm, a, depProcess, state, v)
+			}
 			if err != nil {
-				return err
-			}
-
-			versions = []appTypes.AppVersion{}
-			for _, u := range units {
-				if val, ok := versionsMap[u.Version]; ok {
-					versions = append(versions, val)
-					// prevents from adding duplicated versions
-					delete(versionsMap, u.Version)
-				}
+				multiErr.Add(errors.Wrapf(err, "unable to update %s", dep.Name))
 			}
 		}
+		return multiErr.ToError()
+	}
+
+	var versions []appTypes.AppVersion
+	if version == nil {
+		versions, err = versionsForAppProcess(ctx, client, a, process)
+		if err != nil {
+			return err
+		}
 	} else {
+		if err = ensureDeployedVersion(ctx, client, a, version); err != nil {
+			return err
+		}
 		versions = append(versions, version)
 	}
 
@@ -596,7 +548,6 @@ func (p *kubernetesProvisioner) changeState(ctx context.Context, a *appTypes.App
 		}
 	}
 
-	var multiErr tsuruErrors.MultiError
 	for _, v := range versions {
 		err = servicecommon.ChangeAppState(ctx, &serviceManager{
 			client: client,
@@ -633,7 +584,20 @@ func patchDeployment(ctx context.Context, client *ClusterClient, a *appTypes.App
 		client: client,
 		writer: w,
 	}
-	return sm.CleanupServices(ctx, a, version.Version(), true)
+	return sm.CleanupServices(ctx, a, version.Version())
+}
+
+// ensureDeployedVersion refuses a version other than the one that runs, because
+// the app can run only one version at a time.
+func ensureDeployedVersion(ctx context.Context, client *ClusterClient, a *appTypes.App, version appTypes.AppVersion) error {
+	baseVersion, err := baseVersionForApp(ctx, client, a)
+	if err != nil {
+		return err
+	}
+	if baseVersion != 0 && baseVersion != version.Version() {
+		return errMultiVersion
+	}
+	return nil
 }
 
 func ensureProcessName(processName string, version appTypes.AppVersion) (string, error) {
@@ -663,6 +627,23 @@ func changeUnits(ctx context.Context, a *appTypes.App, units int, processName st
 	if err != nil {
 		return err
 	}
+	if w == nil {
+		w = io.Discard
+	}
+	ns, err := client.AppNamespace(ctx, a)
+	if err != nil {
+		return err
+	}
+	ro, err := getRollout(ctx, client, ns, deploymentNameForAppBase(a, processName))
+	if err != nil {
+		return err
+	}
+	if ro != nil {
+		return changeRolloutUnits(ctx, client, ro, version.Version(), units, w)
+	}
+	if err = ensureDeployedVersion(ctx, client, a, version); err != nil {
+		return err
+	}
 	dep, err := deploymentForVersion(ctx, client, a, processName, version.Version())
 	if err != nil && !k8sErrors.IsNotFound(err) {
 		return err
@@ -676,9 +657,6 @@ func changeUnits(ctx context.Context, a *appTypes.App, units int, processName st
 	zero := int32(0)
 	if dep.Spec.Replicas == nil {
 		dep.Spec.Replicas = &zero
-	}
-	if w == nil {
-		w = io.Discard
 	}
 	newReplicas := int(*dep.Spec.Replicas) + units
 	if newReplicas <= 0 {
@@ -1204,15 +1182,18 @@ func (p *kubernetesProvisioner) Deploy(ctx context.Context, args provision.Deplo
 		client: client,
 		writer: args.Event,
 	}
-	var oldVersionNumber int
-	if !args.PreserveVersions {
-		oldVersionNumber, err = baseVersionForApp(ctx, client, args.App)
-		if err != nil {
-			return "", err
-		}
-	}
-	err = servicecommon.RunServicePipeline(ctx, manager, oldVersionNumber, args, nil)
+	oldVersionNumber, err := baseVersionForApp(ctx, client, args.App)
 	if err != nil {
+		return "", err
+	}
+	previous, err := prepareRollouts(ctx, client, args)
+	if err == nil {
+		err = servicecommon.RunServicePipeline(ctx, manager, oldVersionNumber, args, nil)
+	}
+	if err != nil {
+		if restoreErr := restoreRollouts(ctx, client, args.App, previous); restoreErr != nil {
+			err = tsuruErrors.NewMultiError(err, restoreErr)
+		}
 		return "", errors.WithStack(err)
 	}
 	err = ensureAppCustomResourceSynced(ctx, client, args.App)
@@ -1390,7 +1371,7 @@ func (p *kubernetesProvisioner) UpdateApp(ctx context.Context, old, new *appType
 			return fmt.Errorf("can't change the pool of an app with binded volumes")
 		}
 	}
-	versions, err := versionsForAppProcess(ctx, oldClient, old, "", false)
+	versions, err := versionsForAppProcess(ctx, oldClient, old, "")
 	if err != nil {
 		return err
 	}
@@ -1713,77 +1694,7 @@ func (p *kubernetesProvisioner) ToggleRoutable(ctx context.Context, a *appTypes.
 	if err != nil {
 		return err
 	}
-	depsData, err := deploymentsDataForApp(ctx, client, a)
-	if err != nil {
-		return err
-	}
-	depsForVersion, ok := depsData.versioned[version.Version()]
-	if !ok {
-		return errors.Errorf("no deployment found for version %v", version.Version())
-	}
-	for _, depData := range depsForVersion {
-		err = toggleRoutableDeployment(ctx, client, depData.dep, isRoutable)
-		if err != nil {
-			return err
-		}
-	}
-	return ensureAutoScale(ctx, client, a, "")
-}
-
-func toggleRoutableDeployment(ctx context.Context, client *ClusterClient, dep *appsv1.Deployment, isRoutable bool) (err error) {
-	isRouteableLabel := "tsuru.io/is-routable"
-	isRouteableValue := strconv.FormatBool(isRoutable)
-
-	dep.Spec.Paused = true
-	dep.ObjectMeta.Labels[isRouteableLabel] = isRouteableValue
-	dep.Spec.Template.ObjectMeta.Labels[isRouteableLabel] = isRouteableValue
-	_, err = client.AppsV1().Deployments(dep.Namespace).Update(ctx, dep, metav1.UpdateOptions{})
-	if err != nil {
-		return errors.WithStack(err)
-	}
-	defer func() {
-		if err != nil {
-			return
-		}
-		dep, err = client.AppsV1().Deployments(dep.Namespace).Get(ctx, dep.Name, metav1.GetOptions{})
-		if err != nil {
-			err = errors.WithStack(err)
-			return
-		}
-		dep.Spec.Paused = false
-		_, err = client.AppsV1().Deployments(dep.Namespace).Update(ctx, dep, metav1.UpdateOptions{})
-		if err != nil {
-			err = errors.WithStack(err)
-		}
-	}()
-
-	rs, err := activeReplicaSetForDeployment(ctx, client, dep)
-	if err != nil {
-		if k8sErrors.IsNotFound(errors.Cause(err)) {
-			return nil
-		}
-		return err
-	}
-
-	rs.ObjectMeta.Labels[isRouteableLabel] = isRouteableValue
-	rs.Spec.Template.ObjectMeta.Labels[isRouteableLabel] = isRouteableValue
-	_, err = client.AppsV1().ReplicaSets(rs.Namespace).Update(ctx, rs, metav1.UpdateOptions{})
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	pods, err := podsForReplicaSet(ctx, client, rs)
-	if err != nil {
-		return err
-	}
-	for _, pod := range pods {
-		pod.ObjectMeta.Labels[isRouteableLabel] = isRouteableValue
-		_, err = client.CoreV1().Pods(pod.Namespace).Update(ctx, &pod, metav1.UpdateOptions{})
-		if err != nil {
-			return errors.WithStack(err)
-		}
-	}
-	return nil
+	return toggleRoutableRollouts(ctx, client, a, version.Version(), isRoutable)
 }
 
 func (p *kubernetesProvisioner) DeployedVersions(ctx context.Context, a *appTypes.App) ([]int, error) {
@@ -1795,11 +1706,20 @@ func (p *kubernetesProvisioner) DeployedVersions(ctx context.Context, a *appType
 	if err != nil {
 		return nil, err
 	}
-	var versions []int
+	versionSet := map[int]struct{}{}
 	for v := range deps.versioned {
-		versions = append(versions, v)
+		versionSet[v] = struct{}{}
 	}
-	return versions, nil
+	rollouts, err := rolloutsForApp(ctx, client, a)
+	if err != nil {
+		return nil, err
+	}
+	for _, ro := range rollouts {
+		for _, v := range stateFromRollout(ro).versions() {
+			versionSet[v] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(versionSet)), nil
 }
 
 func (p *kubernetesProvisioner) RegistryForPool(ctx context.Context, pool string) (imgTypes.ImageRegistry, error) {

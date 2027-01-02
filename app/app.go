@@ -867,8 +867,7 @@ func DeleteVersion(ctx context.Context, app *appTypes.App, w io.Writer, versionS
 	if err != nil {
 		logErr("Unable to destroy app in provisioner", err)
 	}
-
-	return nil
+	return err
 }
 
 // AddUnits creates n new units within the provisioner, saves new units in the
@@ -1496,6 +1495,11 @@ func SetEnvs(ctx context.Context, app *appTypes.App, setEnvs bindTypes.SetEnvArg
 	if setEnvs.ManagedBy == "" && len(setEnvs.Envs) == 0 {
 		return nil
 	}
+	if setEnvs.ShouldRestart {
+		if err := ensureOneVersion(ctx, app); err != nil {
+			return err
+		}
+	}
 
 	envNames := []string{}
 	for _, env := range setEnvs.Envs {
@@ -1573,6 +1577,11 @@ func UnsetEnvs(ctx context.Context, app *appTypes.App, unsetEnvs bindTypes.Unset
 	if len(unsetEnvs.VariableNames) == 0 {
 		return nil
 	}
+	if unsetEnvs.ShouldRestart {
+		if err := ensureOneVersion(ctx, app); err != nil {
+			return err
+		}
+	}
 	if unsetEnvs.Writer != nil {
 		streamfmt.FprintlnSectionf(unsetEnvs.Writer, "Unsetting %d environment variables", len(unsetEnvs.VariableNames))
 	}
@@ -1589,6 +1598,19 @@ func UnsetEnvs(ctx context.Context, app *appTypes.App, unsetEnvs bindTypes.Unset
 	}
 	if unsetEnvs.ShouldRestart {
 		return restartIfUnits(ctx, app, unsetEnvs.Writer)
+	}
+	return nil
+}
+
+// ensureOneVersion refuses a change of the env vars that restarts an app with
+// two versions, because the stable version would not get the change.
+func ensureOneVersion(ctx context.Context, app *appTypes.App) error {
+	versions, err := DeployedVersions(ctx, app)
+	if err != nil && err != ErrNoVersionProvisioner {
+		return err
+	}
+	if len(versions) > 1 {
+		return errors.Errorf("the app runs versions %v, promote or remove one of them first (tsuru app version remove)", versions)
 	}
 	return nil
 }
@@ -1663,6 +1685,11 @@ func AddInstance(ctx context.Context, app *appTypes.App, addArgs bindTypes.AddIn
 	if len(addArgs.Envs) == 0 {
 		return nil
 	}
+	if addArgs.ShouldRestart {
+		if err := ensureOneVersion(ctx, app); err != nil {
+			return err
+		}
+	}
 	if addArgs.Writer != nil {
 		streamfmt.FprintlnSectionf(addArgs.Writer, "Setting %d new environment variables", len(addArgs.Envs)+1)
 	}
@@ -1693,6 +1720,11 @@ func RemoveInstance(ctx context.Context, app *appTypes.App, removeArgs bindTypes
 	toUnset := lenBefore - len(app.ServiceEnvs)
 	if toUnset <= 0 {
 		return nil
+	}
+	if removeArgs.ShouldRestart {
+		if err := ensureOneVersion(ctx, app); err != nil {
+			return err
+		}
 	}
 	if removeArgs.Writer != nil {
 		streamfmt.FprintlnSectionf(removeArgs.Writer, "Unsetting %d environment variables", toUnset)

@@ -19,6 +19,7 @@ readonly CLUSTER_PROVIDER=${CLUSTER_PROVIDER:-kind}
 readonly NAMESPACE=${NAMESPACE:-tsuru-system}
 
 readonly CHART_VERSION_TSURU_STACK=${CHART_VERSION_TSURU_STACK:-0.8.9}
+readonly ARGO_ROLLOUTS_VERSION=${ARGO_ROLLOUTS_VERSION:-v1.11.0}
 
 function onerror() {
   set -e
@@ -84,6 +85,7 @@ install_tsuru_stack() {
     --set tsuru-api.image.pullPolicy=Never \
     --set tsuru-api.service.type=ClusterIP \
     --set tsuru-api.tsuruConfig.debug=true \
+    --set-string tsuru-api.tsuruConfig.clusters.defaults.enable-argo-rollouts=true \
     --wait --timeout 10m \
     tsuru tsuru/tsuru-stack
 }
@@ -95,6 +97,43 @@ install_kedacore() {
 
   ${HELM} install keda kedacore/keda --namespace tsuru-system --version 2.11.1 \
     --wait --timeout 5m
+}
+
+install_argo_rollouts() {
+  trap onerror ERR
+
+  ${KUBECTL} get namespace argo-rollouts >/dev/null 2>&1 ||
+    ${KUBECTL} create namespace argo-rollouts
+  ${KUBECTL} apply --server-side -n argo-rollouts \
+    -f "https://github.com/argoproj/argo-rollouts/releases/download/${ARGO_ROLLOUTS_VERSION}/install.yaml"
+  ${KUBECTL} -n argo-rollouts rollout status deployment/argo-rollouts --timeout 5m
+
+  # The tsuru-api chart does not give its service account access to Rollouts.
+  local service_account
+  service_account=$(${KUBECTL} -n ${NAMESPACE} get deployment tsuru-api -o jsonpath='{.spec.template.spec.serviceAccountName}')
+  ${KUBECTL} apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tsuru-api-argo-rollouts
+rules:
+- apiGroups: ["argoproj.io"]
+  resources: ["rollouts", "rollouts/status"]
+  verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tsuru-api-argo-rollouts
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tsuru-api-argo-rollouts
+subjects:
+- kind: ServiceAccount
+  name: ${service_account}
+  namespace: ${NAMESPACE}
+EOF
 }
 
 build_tsuru_api_container_image() {
@@ -142,6 +181,7 @@ main() {
   fi
   install_tsuru_stack
   install_kedacore
+  install_argo_rollouts
 
   # Both releases are installed with --wait, so everything should already be
   # ready here. This is a cheap backstop for objects the charts do not gate on,

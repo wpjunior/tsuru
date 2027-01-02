@@ -19,10 +19,7 @@ import (
 )
 
 type deployStep struct {
-	processes           []string
-	newVersion          bool
-	overrideOldVersions bool
-	routable            bool
+	processes []string
 }
 
 type unitStep struct {
@@ -61,326 +58,55 @@ func (s *S) TestServiceManagerDeployMultipleFlows(c *check.C) {
 		steps     []stepDef
 	}{
 		{
-			testTitle: "Overriding old versions with multiple processes should conserve the number of units",
-			steps: []stepDef{
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2"}},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p1", 1, 1)
-						s.hasSvc("myapp0-p1")
-
-						s.noSvc("myapp0-p1-v1")
-					},
-				},
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2"}, newVersion: true, routable: true},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p1", 1, 1)
-						s.hasDepWithVersion("myapp0-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp0-p2-v2", 2, 1)
-						s.hasSvc("myapp0-p1")
-						s.hasSvc("myapp0-p1-v2")
-						s.hasSvc("myapp0-p2-v2")
-					},
-				},
-				{
-					unitStep: &unitStep{version: 2, units: 2, process: "p1"},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p1-v2", 2, 3)
-
-						s.hasDepWithVersion("myapp0-p1", 1, 1)
-						s.hasDepWithVersion("myapp0-p2-v2", 2, 1)
-						s.hasSvc("myapp0-p1")
-						s.hasSvc("myapp0-p1-v2")
-						s.hasSvc("myapp0-p2-v2")
-					},
-				},
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2"}, overrideOldVersions: true, routable: true},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p1", 3, 4)
-						s.hasDepWithVersion("myapp0-p2", 3, 2)
-						s.hasSvc("myapp0-p1")
-
-						s.noDep("myapp0-p1-v2")
-						s.noDep("myapp0-p2-v2")
-						s.noSvc("myapp0-p1-v2")
-						s.noSvc("myapp0-p2-v2")
-					},
-				},
-			},
-		},
-		{
-			testTitle: "Restarting stopped process versions should maintain the number of units as 0",
-			steps: []stepDef{
-				{
-					deployStep: &deployStep{processes: []string{"p1"}},
-					check: func() {
-						s.hasDepWithVersion("myapp1-p1", 1, 1)
-						s.hasSvc("myapp1-p1")
-						s.noSvc("myapp1-p1-v1")
-					},
-				},
-				{
-					deployStep: &deployStep{processes: []string{"p1"}, newVersion: true},
-					check: func() {
-						s.hasDepWithVersion("myapp1-p1", 1, 1)
-						s.hasDepWithVersion("myapp1-p1-v2", 2, 1)
-						s.hasSvc("myapp1-p1")
-
-						s.hasSvc("myapp1-p1-v2")
-						s.hasSvc("myapp1-p1-v1")
-					},
-				},
-				{
-					stopStep: &stopStep{process: "p1", version: 1},
-					check: func() {
-						s.hasDepWithVersion("myapp1-p1", 1, 0)
-						s.hasDepWithVersion("myapp1-p1-v2", 2, 1)
-						s.hasSvc("myapp1-p1")
-						s.hasSvc("myapp1-p1-v2")
-					},
-				},
-				{
-					restartStep: &restartStep{proc: "p1"},
-					check: func() {
-						s.hasDepWithVersion("myapp1-p1", 1, 0)
-						s.hasDepWithVersion("myapp1-p1-v2", 2, 1)
-						s.hasSvc("myapp1-p1")
-						s.hasSvc("myapp1-p1-v2")
-					},
-				},
-			},
-		},
-		{
 			testTitle: "Starting stopped process versions should maintain the previous number of units",
 			steps: []stepDef{
 				{
 					deployStep: &deployStep{processes: []string{"p1", "p2"}},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p1", 1, 1)
-						s.hasDepWithVersion("myapp2-p2", 1, 1)
-						s.hasSvc("myapp2-p1")
-						s.hasSvc("myapp2-p2")
-						s.noSvc("myapp2-p1-v1")
-						s.noSvc("myapp2-p2-v1")
+						s.hasDepWithVersion("myapp0-p1", 1, 1)
+						s.hasDepWithVersion("myapp0-p2", 1, 1)
+						s.hasSvc("myapp0-p1")
+						s.hasSvc("myapp0-p2")
+						s.noSvc("myapp0-p1-v1")
+						s.noSvc("myapp0-p2-v1")
 					},
 				},
 				{
 					unitStep: &unitStep{process: "p1", version: 1, units: 2},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p1", 1, 3)
+						s.hasDepWithVersion("myapp0-p1", 1, 3)
 					},
 				},
 				{
 					unitStep: &unitStep{process: "p2", version: 1, units: 3},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p2", 1, 4)
+						s.hasDepWithVersion("myapp0-p2", 1, 4)
 					},
 				},
 				{
 					stopStep: &stopStep{process: "p1", version: 1},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p2", 1, 4)
-						s.noSvc("myapp2-p1-v1")
+						s.hasDepWithVersion("myapp0-p2", 1, 4)
+						s.noSvc("myapp0-p1-v1")
 					},
 				},
 				{
 					stopStep: &stopStep{process: "p2", version: 1},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p2", 1, 0)
-						s.hasDepWithVersion("myapp2-p1", 1, 0)
+						s.hasDepWithVersion("myapp0-p2", 1, 0)
+						s.hasDepWithVersion("myapp0-p1", 1, 0)
 					},
 				},
 				{
 					startStep: &startStep{proc: "p1", version: 1},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p1", 1, 3)
+						s.hasDepWithVersion("myapp0-p1", 1, 3)
 					},
 				},
 				{
 					startStep: &startStep{proc: "p2", version: 1},
 					check: func() {
-						s.hasDepWithVersion("myapp2-p2", 1, 4)
-					},
-				},
-			},
-		},
-		{
-			testTitle: "Starting all process by version should maintain other versions stopped, when stopped should maintain deployments",
-			steps: []stepDef{
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2", "p3"}},
-					check: func() {
-						s.hasDepWithVersion("myapp3-p1", 1, 1)
-						s.hasDepWithVersion("myapp3-p2", 1, 1)
-						s.hasDepWithVersion("myapp3-p2", 1, 1)
-						s.hasSvc("myapp3-p1")
-						s.hasSvc("myapp3-p2")
-						s.hasSvc("myapp3-p3")
-						s.noSvc("myapp3-p1-v1")
-						s.noSvc("myapp3-p2-v1")
-						s.noSvc("myapp3-p3-v1")
-					},
-				},
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2", "p3"}, newVersion: true},
-					check: func() {
-						s.hasDepWithVersion("myapp3-p1", 1, 1)
-						s.hasDepWithVersion("myapp3-p2", 1, 1)
-						s.hasDepWithVersion("myapp3-p2", 1, 1)
-						s.hasDepWithVersion("myapp3-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp3-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp3-p2-v2", 2, 1)
-						s.hasSvc("myapp3-p1-v1")
-						s.hasSvc("myapp3-p2-v1")
-						s.hasSvc("myapp3-p3-v1")
-						s.hasSvc("myapp3-p1-v2")
-						s.hasSvc("myapp3-p2-v2")
-						s.hasSvc("myapp3-p3-v2")
-					},
-				},
-				{
-					stopStep: &stopStep{},
-					check: func() {
-						s.hasDepWithVersion("myapp3-p1", 1, 0)
-						s.hasDepWithVersion("myapp3-p2", 1, 0)
-						s.hasDepWithVersion("myapp3-p3", 1, 0)
-						s.hasDepWithVersion("myapp3-p1-v2", 2, 0)
-						s.hasDepWithVersion("myapp3-p2-v2", 2, 0)
-						s.hasDepWithVersion("myapp3-p3-v2", 2, 0)
-					},
-				},
-				{
-					startStep: &startStep{version: 1},
-					check: func() {
-						s.hasDepWithVersion("myapp3-p1", 1, 1)
-						s.hasDepWithVersion("myapp3-p2", 1, 1)
-						s.hasDepWithVersion("myapp3-p3", 1, 1)
-						s.hasDepWithVersion("myapp3-p1-v2", 2, 0)
-						s.hasDepWithVersion("myapp3-p2-v2", 2, 0)
-						s.hasDepWithVersion("myapp3-p3-v2", 2, 0)
-					},
-				},
-			},
-		},
-		{
-			testTitle: "Starting all processes should only start all versions - start running app should not change number of units",
-			steps: []stepDef{
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2", "p3"}},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 1)
-						s.hasDepWithVersion("myapp4-p2", 1, 1)
-						s.hasDepWithVersion("myapp4-p3", 1, 1)
-					},
-				},
-				{
-					deployStep: &deployStep{processes: []string{"p1", "p2", "p3"}, newVersion: true},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 1)
-						s.hasDepWithVersion("myapp4-p2", 1, 1)
-						s.hasDepWithVersion("myapp4-p3", 1, 1)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 1)
-					},
-				},
-				{
-					unitStep: &unitStep{version: 1, units: 1, process: "p1"},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 2)
-						s.hasDepWithVersion("myapp4-p2", 1, 1)
-						s.hasDepWithVersion("myapp4-p3", 1, 1)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 1)
-					},
-				},
-				{
-					unitStep: &unitStep{version: 1, units: 1, process: "p2"},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 2)
-						s.hasDepWithVersion("myapp4-p2", 1, 2)
-						s.hasDepWithVersion("myapp4-p3", 1, 1)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 1)
-					},
-				},
-				{
-					unitStep: &unitStep{version: 1, units: 1, process: "p3"},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 2)
-						s.hasDepWithVersion("myapp4-p2", 1, 2)
-						s.hasDepWithVersion("myapp4-p3", 1, 2)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 1)
-					},
-				},
-				{
-					stopStep: &stopStep{},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 0)
-						s.hasDepWithVersion("myapp4-p2", 1, 0)
-						s.hasDepWithVersion("myapp4-p3", 1, 0)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 0)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 0)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 0)
-						s.hasSvc("myapp4-p1")
-						s.hasSvc("myapp4-p1-v1")
-						s.hasSvc("myapp4-p2")
-						s.hasSvc("myapp4-p2-v1")
-						s.hasSvc("myapp4-p3")
-						s.hasSvc("myapp4-p3-v1")
-						s.hasSvc("myapp4-p1-v2")
-						s.hasSvc("myapp4-p2-v2")
-						s.hasSvc("myapp4-p3-v2")
-					},
-				},
-				{
-					startStep: &startStep{},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 2)
-						s.hasDepWithVersion("myapp4-p2", 1, 2)
-						s.hasDepWithVersion("myapp4-p3", 1, 2)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 1)
-						s.hasSvc("myapp4-p1")
-						s.hasSvc("myapp4-p1-v1")
-						s.hasSvc("myapp4-p2")
-						s.hasSvc("myapp4-p2-v1")
-						s.hasSvc("myapp4-p3")
-						s.hasSvc("myapp4-p3-v1")
-						s.hasSvc("myapp4-p1-v2")
-						s.hasSvc("myapp4-p2-v2")
-						s.hasSvc("myapp4-p3-v2")
-					},
-				},
-
-				// redundant start
-				// previously, we had a bug that doubles the number of units
-				// to prevent regression we need to test this case
-				{
-					startStep: &startStep{},
-					check: func() {
-						s.hasDepWithVersion("myapp4-p1", 1, 2)
-						s.hasDepWithVersion("myapp4-p2", 1, 2)
-						s.hasDepWithVersion("myapp4-p3", 1, 2)
-						s.hasDepWithVersion("myapp4-p1-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p2-v2", 2, 1)
-						s.hasDepWithVersion("myapp4-p3-v2", 2, 1)
-						s.hasSvc("myapp4-p1")
-						s.hasSvc("myapp4-p1-v1")
-						s.hasSvc("myapp4-p2")
-						s.hasSvc("myapp4-p2-v1")
-						s.hasSvc("myapp4-p3")
-						s.hasSvc("myapp4-p3-v1")
-						s.hasSvc("myapp4-p1-v2")
-						s.hasSvc("myapp4-p2-v2")
-						s.hasSvc("myapp4-p3-v2")
+						s.hasDepWithVersion("myapp0-p2", 1, 4)
 					},
 				},
 			},
@@ -434,29 +160,19 @@ func (s *S) deployStep(c *check.C, a *appTypes.App, m *serviceManager, step *dep
 		processSpec[proc] = servicecommon.ProcessState{Start: true}
 	}
 	version := newCommittedVersion(c, a, versionProcesses)
-	if !step.newVersion {
-		oldVersionNumber, err = baseVersionForApp(context.TODO(), s.clusterClient, a)
-		if err != nil {
-			return err
-		}
+	oldVersionNumber, err = baseVersionForApp(context.TODO(), s.clusterClient, a)
+	if err != nil {
+		return err
 	}
 	err = servicecommon.RunServicePipeline(context.TODO(), m, oldVersionNumber, provision.DeployArgs{
-		App:              a,
-		Version:          version,
-		PreserveVersions: step.newVersion,
-		OverrideVersions: step.overrideOldVersions,
+		App:     a,
+		Version: version,
 	}, processSpec)
 	if err != nil {
 		return err
 	}
 	waitDep()
 	a.Deploys++
-	if step.routable {
-		err = app.SetRoutable(context.TODO(), a, version, true)
-		if err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -464,7 +180,7 @@ func (s *S) unitStep(c *check.C, a *appTypes.App, m *serviceManager, step *unitS
 	var err error
 	versions := []appTypes.AppVersion{}
 	if step.version == 0 {
-		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.process, true)
+		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.process)
 		if err != nil {
 			return err
 		}
@@ -498,7 +214,7 @@ func (s *S) stopStep(c *check.C, a *appTypes.App, m *serviceManager, step *stopS
 		s.updatePastUnits(a.Name, version, step.process)
 		versions = append(versions, version)
 	} else {
-		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.process, false)
+		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.process)
 		if err != nil {
 			return err
 		}
@@ -532,7 +248,7 @@ func (s *S) startStep(c *check.C, a *appTypes.App, m *serviceManager, step *star
 	var err error
 	versions := []appTypes.AppVersion{}
 	if step.version == 0 {
-		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.proc, false)
+		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.proc)
 		if err != nil {
 			return err
 		}
@@ -579,7 +295,7 @@ func (s *S) restartStep(c *check.C, a *appTypes.App, m *serviceManager, step *re
 	var err error
 	var versions []appTypes.AppVersion
 	if step.version == 0 {
-		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.proc, true)
+		versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.proc)
 		if err != nil {
 			return err
 		}

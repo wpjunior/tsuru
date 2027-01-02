@@ -41,7 +41,7 @@ func ChangeAppState(ctx context.Context, manager ServiceManager, a *appTypes.App
 		patchWithPastUnits(procName, version.VersionInfo().PastUnits, &state)
 		spec[procName] = state
 	}
-	err = RunServicePipeline(ctx, manager, version.Version(), provision.DeployArgs{App: a, Version: version, PreserveVersions: true}, spec)
+	err = RunServicePipeline(ctx, manager, version.Version(), provision.DeployArgs{App: a, Version: version}, spec)
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -52,7 +52,7 @@ func ChangeUnits(ctx context.Context, manager ServiceManager, a *appTypes.App, u
 	if a.Deploys == 0 {
 		return errors.New("units can only be modified after the first deploy")
 	}
-	err := RunServicePipeline(ctx, manager, version.Version(), provision.DeployArgs{App: a, Version: version, PreserveVersions: true}, ProcessSpec{
+	err := RunServicePipeline(ctx, manager, version.Version(), provision.DeployArgs{App: a, Version: version}, ProcessSpec{
 		processName: ProcessState{Increment: units, Start: true},
 	})
 	if err != nil {

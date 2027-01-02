@@ -34,10 +34,7 @@ func (s *S) TestServiceManagerDeploySimple(c *check.C) {
 		units   int
 	}
 	type deployStep struct {
-		procs            []string
-		newVersion       bool
-		overrideVersions bool
-		routable         bool
+		procs []string
 	}
 	type stepDef struct {
 		*restartStep
@@ -72,96 +69,48 @@ func (s *S) TestServiceManagerDeploySimple(c *check.C) {
 					},
 				},
 				{
-					deployStep: &deployStep{procs: []string{"p1"}, newVersion: true},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p1", 2, 1)
-						s.hasDepWithVersion("myapp0-p1-v3", 3, 1)
-						s.hasSvc("myapp0-p1")
-						s.hasSvc("myapp0-p1-v2")
-						s.hasSvc("myapp0-p1-v3")
-					},
-				},
-				{
-					deployStep: &deployStep{procs: []string{"p1"}},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p1", 4, 1)
-						s.hasSvc("myapp0-p1")
-
-						s.noDep("myapp0-p1-v3")
-						s.noSvc("myapp0-p1-v2")
-						s.noSvc("myapp0-p1-v3")
-						s.noSvc("myapp0-p1-v4")
-					},
-				},
-				{
 					deployStep: &deployStep{procs: []string{"p2"}},
 					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 1)
+						s.hasDepWithVersion("myapp0-p2", 3, 1)
 						s.hasSvc("myapp0-p2")
 
 						s.noDep("myapp0-p1")
 						s.noSvc("myapp0-p1")
-						s.noSvc("myapp0-p2-v5")
+						s.noSvc("myapp0-p2-v3")
 					},
 				},
 				{
-					unitStep: &unitStep{version: 4, units: 2, proc: "p1"},
+					stopStep: &stopStep{version: 3, proc: "p2"},
 					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 1)
-						s.hasSvc("myapp0-p2")
-						s.hasDepWithVersion("myapp0-p1-v4", 4, 2)
-						s.hasSvc("myapp0-p1-v4")
-
-						s.noDep("myapp0-p1")
-						s.noSvc("myapp0-p2-v5")
-						s.noSvc("myapp0-p1")
-					},
-				},
-				{
-					stopStep: &stopStep{version: 4, proc: "p1"},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 1)
-						s.hasSvc("myapp0-p2")
-
-						s.hasDepWithVersion("myapp0-p1-v4", 4, 0)
-						s.noDep("myapp0-p1")
-						s.hasSvc("myapp0-p1-v4")
-						s.noSvc("myapp0-p1")
-						s.noSvc("myapp0-p2-v5")
-					},
-				},
-				{
-					stopStep: &stopStep{version: 5, proc: "p2"},
-					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 0)
+						s.hasDepWithVersion("myapp0-p2", 3, 0)
 						s.hasSvc("myapp0-p2")
 					},
 				},
 				{
-					startStep: &startStep{version: 5, proc: "p2"},
+					startStep: &startStep{version: 3, proc: "p2"},
 					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 1)
+						s.hasDepWithVersion("myapp0-p2", 3, 1)
 						s.hasSvc("myapp0-p2")
 					},
 				},
 				{
-					unitStep: &unitStep{version: 5, units: 2, proc: "p2"},
+					unitStep: &unitStep{version: 3, units: 2, proc: "p2"},
 					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 3)
+						s.hasDepWithVersion("myapp0-p2", 3, 3)
 						s.hasSvc("myapp0-p2")
 					},
 				},
 				{
-					stopStep: &stopStep{version: 5, proc: "p2"},
+					stopStep: &stopStep{version: 3, proc: "p2"},
 					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 0)
+						s.hasDepWithVersion("myapp0-p2", 3, 0)
 						s.hasSvc("myapp0-p2")
 					},
 				},
 				{
-					startStep: &startStep{version: 5, proc: "p2"},
+					startStep: &startStep{version: 3, proc: "p2"},
 					check: func() {
-						s.hasDepWithVersion("myapp0-p2", 5, 3)
+						s.hasDepWithVersion("myapp0-p2", 3, 3)
 						s.hasSvc("myapp0-p2")
 					},
 				},
@@ -189,23 +138,15 @@ func (s *S) TestServiceManagerDeploySimple(c *check.C) {
 					}
 					version := newCommittedVersion(c, a, versionProcs)
 					var oldVersionNumber int
-					if !step.deployStep.newVersion {
-						oldVersionNumber, err = baseVersionForApp(context.TODO(), s.clusterClient, a)
-						require.NoError(s.t, err)
-					}
+					oldVersionNumber, err = baseVersionForApp(context.TODO(), s.clusterClient, a)
+					require.NoError(s.t, err)
 					err = servicecommon.RunServicePipeline(context.TODO(), &m, oldVersionNumber, provision.DeployArgs{
-						App:              a,
-						Version:          version,
-						PreserveVersions: step.deployStep.newVersion,
-						OverrideVersions: step.deployStep.overrideVersions,
+						App:     a,
+						Version: version,
 					}, procSpec)
 					require.NoError(s.t, err)
 					waitDep()
 					a.Deploys++
-					if step.deployStep.routable {
-						err = app.SetRoutable(context.TODO(), a, version, true)
-						require.NoError(s.t, err)
-					}
 				}
 				if step.unitStep != nil {
 					var version appTypes.AppVersion
@@ -235,7 +176,7 @@ func (s *S) TestServiceManagerDeploySimple(c *check.C) {
 				if step.restartStep != nil {
 					var versions []appTypes.AppVersion
 					if step.restartStep.version == 0 {
-						versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.restartStep.proc, true)
+						versions, err = versionsForAppProcess(context.TODO(), s.clusterClient, a, step.restartStep.proc)
 						require.NoError(s.t, err)
 					} else {
 						var version appTypes.AppVersion
