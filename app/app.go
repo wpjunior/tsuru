@@ -867,8 +867,7 @@ func DeleteVersion(ctx context.Context, app *appTypes.App, w io.Writer, versionS
 	if err != nil {
 		logErr("Unable to destroy app in provisioner", err)
 	}
-
-	return nil
+	return err
 }
 
 // AddUnits creates n new units within the provisioner, saves new units in the

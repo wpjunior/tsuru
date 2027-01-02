@@ -43,7 +43,7 @@ TSURU_INTEGRATION_.
 
 - enabled - enables integration testing
 - maxconcurrency - test concurrency
-- shard - group of flows to run, in the `<index>/<total>` format, for instance `1/1`
+- shard - group of flows to run, in the `<index>/<total>` format, for instance `1/2`
 - verbose - test verbosity
 - examplesdir - path to the platforms examples
 - platforms - List of platforms to test. Defaults to all platforms available on https://github.com/tsuru/platforms

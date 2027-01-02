@@ -49,6 +49,9 @@ var shardFlows = [][]ExecFlow{
 		serviceFineGrainedPermissionsSharedActionsFlow(),
 		appRouters(),
 	},
+	{
+		rolloutVersions(),
+	},
 }
 
 // selectFlows returns the flows to run for a shard in the "index/total" format,
@@ -93,7 +96,7 @@ func TestShards(t *testing.T) {
 			}
 		}
 	}
-	for _, shard := range []string{"0/3", "4/3", "1/2", "1", "a/3"} {
+	for _, shard := range []string{"0/2", "3/2", "1/3", "1", "a/2"} {
 		if _, err := selectFlows(shard); err == nil {
 			t.Errorf("shard %q: expected an error", shard)
 		}
